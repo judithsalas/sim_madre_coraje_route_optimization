@@ -1,0 +1,318 @@
+/* Recogida en Jerez. La interfaz es de un solo color de tinta: el color se reserva
+   para los datos (nivel de llenado y viajes). Los titulares y las cifras usan una
+   letra de señalización vial; el resto, la del sistema. */
+
+:root {
+  color-scheme: light;
+  --pagina: #eef0f3;
+  --superficie: #ffffff;
+  --tinta: #1b2733;
+  --tinta-2: #55616f;
+  --tenue: #8a93a0;
+  --linea: #d3d8df;
+  --aviso-fondo: #fff3d1;
+
+  /* Nivel de llenado: colores de estado, siempre con su etiqueta. */
+  --bajo: #0ca30c;
+  --medio: #fab219;
+  --alto: #ec835a;
+  --lleno: #d03b3b;
+
+  /* Un color por viaje, siempre en este orden. */
+  --viaje-1: #2a78d6;
+  --viaje-2: #eb6834;
+  --viaje-3: #1baf7a;
+  --viaje-4: #eda100;
+  --viaje-5: #e87ba4;
+  --viaje-6: #008300;
+  --viaje-7: #6250d6;
+  --viaje-8: #e34948;
+
+  --rotulo: "DIN Alternate", "Bahnschrift", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif;
+  --texto: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --pagina: #12161b;
+    --superficie: #1a2027;
+    --tinta: #e8ecf0;
+    --tinta-2: #a9b3bf;
+    --tenue: #7d8794;
+    --linea: #2c343d;
+    --aviso-fondo: #3a3010;
+    --viaje-1: #3987e5;
+    --viaje-2: #d95926;
+    --viaje-3: #199e70;
+    --viaje-4: #c98500;
+    --viaje-5: #d55181;
+    --viaje-6: #0ca30c;
+    --viaje-7: #9085e9;
+    --viaje-8: #e66767;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--pagina);
+  color: var(--tinta);
+  font: 15px/1.5 var(--texto);
+}
+
+h1, h2, h3 { font-family: var(--rotulo); font-weight: 700; line-height: 1.15; margin: 0; }
+h1 { font-size: 1.9rem; letter-spacing: 0.01em; }
+h2 { font-size: 1.35rem; }
+h3 { font-size: 1.05rem; }
+p { margin: 0; }
+a { color: inherit; text-underline-offset: 3px; }
+code { font-size: 0.9em; }
+
+:focus-visible { outline: 2px solid var(--tinta); outline-offset: 2px; }
+
+.nota { color: var(--tinta-2); font-size: 0.88rem; max-width: 75ch; }
+
+/* ---------- Cabecera y controles ---------- */
+
+.cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 32px;
+  padding: 22px clamp(16px, 4vw, 40px) 16px;
+}
+.titulo p { color: var(--tinta-2); margin-top: 2px; }
+
+.controles { display: flex; flex-wrap: wrap; gap: 12px 20px; }
+.segmentos { border: 0; margin: 0; padding: 0; min-width: 0; }
+.segmentos legend { font-size: 0.8rem; color: var(--tinta-2); padding: 0; margin-bottom: 4px; }
+.segmentos .opciones { display: inline-flex; border: 1px solid var(--tinta); border-radius: 4px; overflow: hidden; }
+.segmentos label { cursor: pointer; }
+.segmentos input { position: absolute; opacity: 0; pointer-events: none; }
+.segmentos span { display: block; padding: 6px 14px; white-space: nowrap; }
+.segmentos label + label span { border-left: 1px solid var(--tinta); }
+.segmentos input:checked + span { background: var(--tinta); color: var(--superficie); }
+.segmentos input:focus-visible + span { outline: 2px solid var(--tinta); outline-offset: -4px; }
+
+main { padding: 0 clamp(16px, 4vw, 40px) 48px; }
+
+/* ---------- El día: un bloque por vehículo ---------- */
+
+.dia { display: grid; gap: 12px; }
+.vehiculo {
+  background: var(--superficie);
+  border-left: 5px solid var(--linea);
+  padding: 16px 20px 14px;
+}
+.vehiculo.elegido { border-left-color: var(--tinta); }
+.vehiculo-cabecera { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 28px; }
+.vehiculo-cabecera button {
+  font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left;
+}
+.vehiculo-cabecera button h2 { text-decoration: underline; text-decoration-color: var(--linea); text-underline-offset: 5px; }
+.vehiculo.elegido .vehiculo-cabecera button h2 { text-decoration: none; }
+
+.cifras { display: flex; flex-wrap: wrap; gap: 4px 26px; margin: 0; }
+.cifras div { display: flex; flex-direction: column-reverse; }
+.cifras dt { font-size: 0.78rem; color: var(--tinta-2); }
+.cifras dd { margin: 0; font: 700 1.3rem/1.2 var(--rotulo); font-variant-numeric: tabular-nums; }
+
+.avisos { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
+.avisos li { background: var(--aviso-fondo); border-left: 4px solid var(--medio); padding: 7px 12px; max-width: 110ch; }
+
+.enlace-hoja { margin-top: 10px; font-size: 0.9rem; }
+
+/* Diagrama de línea: la ruta como una línea de autobús, con sus paradas en orden. */
+.tiras { margin-top: 14px; display: grid; gap: 4px; overflow-x: auto; padding-bottom: 4px; }
+.tira { list-style: none; display: flex; margin: 0; padding: 0; min-width: max-content; }
+.tira li {
+  position: relative;
+  flex: 0 0 76px;
+  display: flex; flex-direction: column; align-items: center;
+  text-align: center;
+  font-size: 0.74rem; line-height: 1.25; color: var(--tinta-2);
+}
+.tira li::before {  /* el trazo que une las paradas, del color del viaje */
+  content: ""; position: absolute; top: 12px; left: -50%; width: 100%; height: 4px;
+  background: var(--trazo);
+}
+.tira li:first-child::before { display: none; }
+.tira time { color: var(--tinta); font-variant-numeric: tabular-nums; margin-top: 4px; }
+
+.viaje-1 { --trazo: var(--viaje-1); } .viaje-2 { --trazo: var(--viaje-2); }
+.viaje-3 { --trazo: var(--viaje-3); } .viaje-4 { --trazo: var(--viaje-4); }
+.viaje-5 { --trazo: var(--viaje-5); } .viaje-6 { --trazo: var(--viaje-6); }
+.viaje-7 { --trazo: var(--viaje-7); } .viaje-8 { --trazo: var(--viaje-8); }
+
+.nodo {
+  position: relative; z-index: 1;
+  display: inline-grid; place-items: center;
+  width: 28px; height: 28px; border-radius: 50%;
+  border: 2px solid var(--superficie);
+  font: 700 0.85rem/1 var(--rotulo); font-variant-numeric: tabular-nums;
+  color: #fff; background: var(--tinta);
+  padding: 0;
+}
+button.nodo { cursor: pointer; }
+.base .nodo { border-radius: 4px; background: var(--tinta); color: var(--superficie); }
+.nivel-bajo { background: var(--bajo); }
+.nivel-medio { background: var(--medio); color: #0b0b0b; }
+.nivel-alto { background: var(--alto); }
+.nivel-lleno { background: var(--lleno); }
+
+/* ---------- Pestañas ---------- */
+
+.pestanas { display: flex; flex-wrap: wrap; gap: 0 4px; margin-top: 22px; border-bottom: 2px solid var(--tinta); }
+.pestanas button {
+  font: 700 1rem var(--rotulo); color: var(--tinta-2);
+  background: none; border: 0; padding: 9px 16px; cursor: pointer;
+}
+.pestanas button[aria-selected="true"] { background: var(--tinta); color: var(--superficie); }
+
+.panel { background: var(--superficie); padding: 22px 20px 26px; }
+.panel > * + * { margin-top: 18px; }
+.panel h2 { max-width: 60ch; }
+.panel h2 + .nota { margin-top: 6px; }
+
+.dos { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); gap: 24px 32px; align-items: start; }
+.dos > * > * + * { margin-top: 12px; }
+
+/* ---------- Tablas ---------- */
+
+.tabla-caja { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { padding: 6px 9px; text-align: left; border-bottom: 1px solid var(--linea); vertical-align: top; }
+.junto { white-space: nowrap; }
+thead th { font-weight: 600; color: var(--tinta-2); border-bottom-color: var(--tinta-2); white-space: nowrap; }
+tbody th { font-weight: 400; }
+.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.destacada > * { font-weight: 700; }
+tr.elegida > * { background: color-mix(in srgb, var(--tinta) 8%, transparent); }
+.marca-nivel { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+
+details { border-top: 1px solid var(--linea); padding-top: 10px; }
+summary { cursor: pointer; font-weight: 600; }
+details[open] summary { margin-bottom: 10px; }
+
+.boton {
+  font: inherit; font-weight: 600; color: var(--tinta);
+  background: var(--superficie); border: 1px solid var(--tinta); border-radius: 4px;
+  padding: 7px 14px; cursor: pointer;
+}
+.boton:hover:not(:disabled) { background: var(--tinta); color: var(--superficie); }
+.boton:disabled { color: var(--tenue); border-color: var(--linea); cursor: default; }
+.botones { display: flex; flex-wrap: wrap; gap: 10px; }
+
+/* ---------- Mapa ---------- */
+
+.mapa { height: 540px; background: var(--pagina); z-index: 0; }
+/* El fondo es un mapa callejero corriente: se apaga para que manden los datos. */
+.leaflet-tile-pane { filter: grayscale(0.85) contrast(0.9) brightness(1.05); }
+@media (prefers-color-scheme: dark) {
+  .leaflet-tile-pane { filter: grayscale(0.85) invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.85); }
+}
+.leaflet-container { font: inherit; }
+.punto { fill-opacity: 1; stroke: var(--superficie); stroke-width: 1.5; }
+.punto.nivel-bajo { fill: var(--bajo); } .punto.nivel-medio { fill: var(--medio); }
+.punto.nivel-alto { fill: var(--alto); } .punto.nivel-lleno { fill: var(--lleno); }
+.ruta { fill: none; stroke: var(--trazo); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.icono-parada, .icono-base { background: none; border: 0; }
+.icono-parada .nodo, .icono-base .nodo { width: 26px; height: 26px; }
+.icono-base .nodo { border-radius: 4px; }
+.leaflet-tooltip { color: #1b2733; }
+
+.leyenda { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 10px 0 0; padding: 0; font-size: 0.84rem; }
+.leyenda li { display: flex; align-items: center; }
+.leyenda .trazo { display: inline-block; width: 18px; height: 4px; border-radius: 2px; background: var(--trazo); margin-right: 6px; }
+
+/* ---------- Cifras sueltas y deslizadores ---------- */
+
+.destacados { display: flex; flex-wrap: wrap; gap: 10px 36px; margin: 0; }
+.destacados div { display: flex; flex-direction: column-reverse; }
+.destacados dt { font-size: 0.82rem; color: var(--tinta-2); }
+.destacados dd { margin: 0; font: 700 1.55rem/1.2 var(--rotulo); font-variant-numeric: tabular-nums; }
+
+.deslizadores { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 32px; max-width: 760px; }
+.deslizadores label { display: grid; gap: 4px; font-size: 0.88rem; }
+.deslizadores output { font: 700 1.05rem var(--rotulo); font-variant-numeric: tabular-nums; }
+input[type="range"] { width: 100%; accent-color: var(--tinta); }
+
+/* ---------- Gráficos ---------- */
+
+.grafico { position: relative; }
+.grafico svg { display: block; width: 100%; height: auto; overflow: visible; }
+.grafico .rejilla { stroke: var(--linea); stroke-width: 1; }
+.grafico .eje { stroke: var(--tenue); stroke-width: 1; }
+.grafico text { fill: var(--tinta-2); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.grafico .linea { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.grafico .marca { stroke: var(--superficie); stroke-width: 2; }
+.grafico .barra { fill: var(--viaje-1); }
+.grafico .guia { stroke: var(--tenue); stroke-width: 1; }
+.serie-1 { stroke: var(--viaje-1); fill: var(--viaje-1); }
+.serie-2 { stroke: var(--viaje-2); fill: var(--viaje-2); }
+.grafico .linea.serie-1, .grafico .linea.serie-2 { fill: none; }
+
+.burbuja {
+  position: fixed; z-index: 1000; pointer-events: none;
+  background: var(--tinta); color: var(--superficie);
+  padding: 7px 10px; border-radius: 4px; font-size: 0.84rem; line-height: 1.4; max-width: 280px;
+}
+.burbuja strong { display: block; }
+
+/* ---------- Vista del conductor ---------- */
+
+.conductor { max-width: 760px; }
+.conductor > * + * { margin-top: 16px; }
+.conductor .resumen { font-weight: 600; font-size: 1.05rem; }
+.progreso { display: grid; gap: 4px; font-size: 0.9rem; position: sticky; top: 0; z-index: 5; background: var(--pagina); padding: 8px 0; }
+progress { width: 100%; height: 10px; accent-color: var(--bajo); }
+
+.ruta-conductor { list-style: none; margin: 0; padding: 0; }
+.ruta-conductor li { position: relative; padding: 0 0 0 54px; }
+.ruta-conductor li::before {  /* la línea del viaje, en vertical */
+  content: ""; position: absolute; left: 19px; top: 0; bottom: 0; width: 4px; background: var(--trazo);
+}
+.ruta-conductor .hito { padding-top: 12px; padding-bottom: 12px; color: var(--tinta-2); }
+.ruta-conductor .hito .nodo { position: absolute; left: 7px; top: 9px; border-radius: 4px; background: var(--tinta); color: var(--superficie); }
+.ruta-conductor .hito.salida::before { top: 22px; }
+.ruta-conductor .hito.vuelta::before { bottom: calc(100% - 22px); }
+.ruta-conductor .hito.vuelta { margin-bottom: 14px; }
+
+.parada-c { background: var(--superficie); margin-bottom: 2px; }
+.parada-c .contenido { padding: 12px 14px 12px 0; display: grid; gap: 8px; }
+.parada-c .marca-hecho { position: absolute; left: 0; top: 0; bottom: 0; width: 46px; display: grid; place-items: start center; padding-top: 12px; cursor: pointer; }
+.parada-c .marca-hecho input { position: absolute; opacity: 0; }
+.parada-c .marca-hecho input:focus-visible + .nodo { outline: 2px solid var(--tinta); outline-offset: 2px; }
+.parada-c.hecha .contenido { opacity: 0.55; }
+.parada-c.hecha .marca-hecho .nodo { background: var(--tinta); color: var(--superficie); }
+.parada-c .linea-1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.parada-c .linea-1 time { font: 700 1.2rem var(--rotulo); font-variant-numeric: tabular-nums; }
+.parada-c .linea-1 strong { font: 700 1.2rem var(--rotulo); }
+.parada-c .donde { color: var(--tinta-2); }
+.etiqueta-centro { background: var(--aviso-fondo); border-left: 3px solid var(--medio); padding: 1px 8px; font-size: 0.82rem; }
+.apunte { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 14px; }
+.apunte label { display: grid; gap: 2px; font-size: 0.8rem; color: var(--tinta-2); }
+.apunte input, .apunte select {
+  font: inherit; color: var(--tinta); background: var(--superficie);
+  border: 1px solid var(--tenue); border-radius: 4px; padding: 6px 8px; min-height: 38px;
+}
+.apunte input { width: 108px; }
+.apunte .hecho-texto { display: flex; align-items: center; gap: 6px; font-size: 0.95rem; color: var(--tinta); cursor: pointer; min-height: 38px; }
+.apunte .hecho-texto input { width: 20px; height: 20px; min-height: 0; accent-color: var(--tinta); }
+.conductor .mapa { height: 400px; }
+
+.sin-datos { margin: 40px clamp(16px, 4vw, 40px); max-width: 60ch; }
+
+@media (max-width: 900px) {
+  .dos { grid-template-columns: minmax(0, 1fr); }
+  .mapa { height: 420px; }
+}
+@media (max-width: 640px) {
+  h1 { font-size: 1.5rem; }
+  .solo-escritorio { display: none; }
+  .panel { padding: 16px 12px 20px; }
+  .vehiculo { padding: 14px 14px 12px; }
+}

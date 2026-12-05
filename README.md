@@ -337,7 +337,17 @@ Se recomienda separar adecuadamente el código fuente, los datos procesados, las
 make run
 ```
 
-La primera vez crea el entorno `.venv`, instala las dependencias y abre el front en <http://localhost:8501>. Requiere Python 3.11 o superior y `make`.
+La primera vez crea el entorno `.venv` e instala las dependencias. Después calcula el plan del día y abre el front en el navegador. Requiere Python 3.11 o superior y `make`; el mapa necesita conexión a internet.
+
+El front es una página HTML estática, [`web/index.html`](web/index.html), que también se puede abrir con doble clic: los datos que pinta están en `web/datos.js`, generado por el paso anterior.
+
+Para abrir la hoja del conductor desde un móvil de la misma red:
+
+```bash
+make servir
+```
+
+y en el móvil, `http://<ip-del-ordenador>:8000/?vista=conductor&residuo=TEX`.
 
 Para lanzar las pruebas:
 
@@ -345,7 +355,7 @@ Para lanzar las pruebas:
 make test
 ```
 
-Sin `make`, los pasos equivalentes son crear un entorno virtual, instalar con `pip install -e ".[dev]"` y lanzar `python -m streamlit run app/streamlit_app.py`.
+Sin `make`, los pasos equivalentes son crear un entorno virtual, instalar con `pip install -e ".[dev]"` y lanzar `python -m madre_coraje.exportar --abrir`.
 
 ## 11. Estructura del código
 
@@ -362,8 +372,9 @@ Sin `make`, los pasos equivalentes son crear un entorno virtual, instalar con `p
 | `src/madre_coraje/simulacion.py` | Gemelo digital de la red, simulación de un año con cada política y valor del sensor por contenedor. |
 | `data/processed/simulacion_anual.json` | Resultados guardados de esa simulación. Se regeneran con `make simular`. |
 | `src/madre_coraje/diagnostico.py` | Indicadores de las rutas fijas (pregunta 1). |
-| `app/streamlit_app.py` | Front: mapa, indicadores, hoja de ruta descargable, modelo, sensores y diagnóstico. |
-| `tests/` | Pruebas de datos, restricciones, modelo de llenado, optimizador de rutas, simulación y arranque del front. |
+| `src/madre_coraje/exportar.py` | Ejecuta el motor y deja en `web/datos.js` todo lo que pinta el front. |
+| `web/` | Front en HTML, CSS y JavaScript sin dependencias de compilación: vista de la delegada y vista del conductor. |
+| `tests/` | Pruebas de datos, restricciones, modelo de llenado, optimizador de rutas, simulación y datos del front. |
 
 Los dos escenarios comparten el mismo motor. Solo cambia la información de la que parte `estimacion.py`. En el escenario 2 todo sale del modelo de llenado. En el escenario 1 el sensor dice cuánto hay y a qué ritmo ha crecido, y el modelo de llenado aporta la forma de la proyección: qué días vienen y cuánto varía lo que se deposita de un día a otro.
 
@@ -490,7 +501,7 @@ Después se simulan 52 semanas desde el 23/11/2026 con cada política. Todas se 
 
 ### Respuesta
 
-- **El salto está en el calendario dinámico, no en los sensores.** Pasar de rutas fijas a decidir con el modelo de llenado ahorra 6.920 € al año (un 29 %), evita 308 desbordes y recupera 28.148 kg más: 24.825 kg de ropa y 3.322 kg de aceite, que son unos 3,6 millones de litros de agua sin contaminar.
+- **El salto está en el calendario dinámico, no en los sensores.** Pasar de rutas fijas a decidir con el modelo de llenado ahorra 6.920 € al año (un 29 %), evita 309 desbordes y recupera 28.148 kg más: 24.825 kg de ropa y 3.322 kg de aceite, que son unos 3,6 millones de litros de agua sin contaminar.
 - **Sensorizar los 90 contenedores no compensa.** Los sensores ahorran 1.632 € al año de operación (410 visitas y 8 desbordes menos) y cuestan 4.901 €.
 - **Sensorizar una parte tampoco compensa hoy.** De media un sensor ahorra 26 € al año en un contenedor de textil y 2 € en uno de aceite, frente a los 54,60 € que cuesta. Solo tres contenedores rozan ese umbral (TEX-028, TEX-023 y TEX-046), y al simular el híbrido con ellos el ahorro no se confirma.
 - **Si se hiciera un piloto**, el criterio sería el ahorro que deja el sensor en cada contenedor. Los primeros son de dos clases: los muy rápidos, que el modelo visita de más por prudencia (TEX-028 pasa de 95 a 62 visitas al año), y aquellos donde el modelo se equivoca y se desbordan (TEX-023 pasa de 2,6 a 0,6 desbordes).
@@ -511,7 +522,41 @@ Con la cuota actual de 1,80 € al mes, sensorizar los 90 no compensa ni con la 
 
 El valor por contenedor tiene ruido de simulación (unos 6 € de error típico) y la curva suma ahorros individuales, así que es una aproximación.
 
-## 15. Supuestos
+## 15. Producto
+
+El front tiene dos vistas sobre el mismo plan. Se cambia de una a otra con el selector de la cabecera o con la dirección.
+
+### Qué ve el conductor por la mañana
+
+Su hoja de ruta, pensada para el móvil (`?vista=conductor&residuo=TEX`):
+
+- **De un vistazo:** cuántas paradas y viajes tiene, los kg previstos y a qué hora vuelve.
+- **Avisos:** las paradas de la zona centro, que solo admiten carga hasta las 11:00, y lo que se aplaza.
+- **La ruta en orden:** cada parada con su hora de llegada, el contenedor, el barrio, los kg previstos y un enlace para llegar. Cada viaje termina con la vuelta a la base y la carga con la que vuelve.
+- **El parte de recogida:** marca cada parada al hacerla y apunta lo que marca la báscula y cómo estaba el contenedor. Lo apuntado se guarda en el móvil y se descarga con el mismo formato que el histórico de recogidas.
+- **El mapa** con sus paradas numeradas y la hoja de ruta descargable.
+
+El parte cierra el círculo: lo que el conductor pesa hoy es lo que el modelo de llenado aprende mañana. Sin sensores, la báscula del camión es el sensor.
+
+### Qué ve la delegada
+
+- **Los dos vehículos a la vez:** contenedores, viajes, kg, km, hora de fin, coste y desbordes esperados de cada uno, con su ruta dibujada como una línea de paradas.
+- **Avisos del día:** contenedores que ya están llenos, lecturas de sensor que no han llegado, lo que no cabe en la jornada y los desbordes que se esperan entre lo que no se recoge.
+- **Plan del día:** el mapa con los contenedores coloreados por nivel y las rutas por viaje, la hoja de ruta y el motivo de cada parada.
+- **Modelo de llenado:** si el modelo acierta, qué ha aprendido y cuánto se equivoca frente a los sensores.
+- **Sensores sí o no:** el año simulado con cada política y el precio al que compensaría un sensor, que se puede mover.
+- **Rutas fijas:** el diagnóstico del sistema actual.
+
+### Qué cambiaría para las 20 naves y los 1.512 contenedores
+
+- **Una planificación por nave.** Son unos 76 contenedores por nave, el tamaño de este caso, así que el motor sirve nave a nave sin cambios de fondo. El problema diario seguiría resolviéndose de forma exacta; donde una nave supere los 25 candidatos al día entra la heurística, que ya está.
+- **Flota.** Aquí hay un vehículo por residuo. Con varios por nave, el modelo de rutas pasa de un camino a uno por vehículo, con las mismas restricciones.
+- **Distancias y tiempos reales.** Sustituir la línea recta por 1,35 por distancias y tiempos de carretera, con sus franjas horarias y sus zonas restringidas de cada ciudad.
+- **Modelo de llenado por delegación.** La estructura jerárquica ya admite un nivel más: cada ciudad con su calendario (ferias, festivos, vacaciones) y cada contenedor nuevo partiendo de los parecidos de su ciudad.
+- **Datos y operación.** Una base de datos en lugar de ficheros, el parte del conductor entrando solo desde el móvil, también sin cobertura, y el modelo reajustándose cada mes. Usuarios con su papel: conductor, delegada, dirección.
+- **Sensores, nave a nave.** La misma simulación dice dónde compensan: donde una visita más cueste del orden de 11 €, es decir, en redes dispersas.
+
+## 16. Supuestos
 
 1. **Lecturas de sensores.** La lectura de las 06:00 de un día con recogida ya refleja el vaciado (así aparece en los datos). El error de una lectura se trata como una desviación típica de 4 puntos.
 2. **Ritmo con sensores.** Incremento medio diario de las últimas cuatro semanas, sin contar los días de recogida ni las lecturas saturadas (96 % o más). Del histórico solo se usan las fechas de recogida.

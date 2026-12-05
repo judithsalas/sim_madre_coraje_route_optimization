@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recogida en Jerez</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+  <header class="cabecera">
+    <div class="titulo">
+      <h1>Recogida en Jerez</h1>
+      <p id="fecha"></p>
+    </div>
+    <form class="controles" id="controles" aria-label="Qué se muestra"></form>
+  </header>
+
+  <main id="delegada" hidden>
+    <section id="dia" class="dia" aria-label="El día de un vistazo"></section>
+    <nav class="pestanas" id="pestanas" role="tablist" aria-label="Apartados"></nav>
+    <section id="panel" class="panel" role="tabpanel"></section>
+  </main>
+
+  <main id="conductor" class="conductor" hidden></main>
+
+  <p id="sin-datos" class="sin-datos" hidden>
+    Faltan los datos del día. Genera <code>web/datos.js</code> con <code>make run</code> y recarga la página.
+  </p>
+
+  <div id="burbuja" class="burbuja" role="status" hidden></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="datos.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

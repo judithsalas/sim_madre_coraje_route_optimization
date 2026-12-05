@@ -1,7 +1,6 @@
 """Pruebas del esqueleto: datos, restricciones de las rutas y reglas del enunciado."""
 
 from dataclasses import replace
-from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -14,7 +13,6 @@ from madre_coraje.planificador import APLAZADO, POR_RIESGO, RECOGER, planificar_
 from madre_coraje.rutas import evaluar, ruta_voraz, violaciones
 from madre_coraje.seleccion import clasificar
 
-APP = Path(__file__).resolve().parents[1] / "app" / "streamlit_app.py"
 
 
 @pytest.fixture(scope="module")
@@ -113,16 +111,3 @@ def test_diagnostico_2025(datos):
     assert diag.at["TEX", "visitas"] == 1395
     assert diag.at["ACE", "visitas"] == 383
     assert (diag["km"] > 0).all() and (diag["coste_ruta_por_kg"] > 0).all()
-
-
-def test_el_front_arranca_en_todas_las_combinaciones():
-    from streamlit.testing.v1 import AppTest
-
-    app = AppTest.from_file(str(APP), default_timeout=60).run()
-    assert not app.exception
-    for escenario in (SENSORES, HISTORICO):
-        for tipo in ("TEX", "ACE"):
-            app.radio[0].set_value(escenario)
-            app.radio[1].set_value(tipo)
-            app.run()
-            assert not app.exception, (escenario, tipo)
