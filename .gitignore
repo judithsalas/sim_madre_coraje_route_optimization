@@ -1,0 +1,28 @@
+# Entornos virtuales
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# Secretos y configuración local
+.env
+.streamlit/secrets.toml
+
+# Sistema operativo y editores
+.DS_Store
+.idea/
+.vscode/
+
+# Configuración local de asistentes: nunca al repositorio.
+# El patrón cubre cualquier fichero o carpeta con ese nombre, en mayúsculas o minúsculas.
+.claude/
+*[Cc][Ll][Aa][Uu][Dd][Ee]*
