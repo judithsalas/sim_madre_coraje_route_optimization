@@ -74,12 +74,21 @@ def _metricas(v: pd.DataFrame, metodo: str, umbral: float) -> dict[str, float]:
     }
 
 
-def curva_de_riesgo(visitas: pd.DataFrame, umbrales=(0.05, 0.15, 0.30, 0.50)) -> pd.DataFrame:
+UMBRALES = (0.03, 0.05, 0.10, 0.15, 0.20, 0.30, 0.50)
+
+
+def curva_de_riesgo(
+    visitas: pd.DataFrame,
+    umbrales=UMBRALES,
+    coste_desborde: float | None = None,
+    coste_parada: float | None = None,
+) -> pd.DataFrame:
     """Qué pasa al mover el riesgo máximo aceptado: desbordes anticipados frente a falsas alarmas.
 
     Una alarma es una visita cuya probabilidad de desborde (según el modelo) llega al umbral.
-    Es la tabla para justificar el umbral con costes: cada desborde no anticipado cuesta un
-    desborde, y cada falsa alarma, una visita adelantada.
+    Con los dos costes se añade `coste`: cada desborde no anticipado cuesta un desborde y
+    cada falsa alarma, una parada adelantada. El umbral de menor coste es el riesgo máximo
+    que conviene aceptar.
     """
     real, p = visitas["desbordado"], visitas[f"p_{MODELO}"]
     filas = [
@@ -91,7 +100,10 @@ def curva_de_riesgo(visitas: pd.DataFrame, umbrales=(0.05, 0.15, 0.30, 0.50)) ->
         }
         for u in umbrales
     ]
-    return pd.DataFrame(filas).set_index("riesgo_max")
+    curva = pd.DataFrame(filas).set_index("riesgo_max")
+    if coste_desborde is not None and coste_parada is not None:
+        curva["coste"] = curva["no_anticipados"] * coste_desborde + curva["falsas_alarmas"] * coste_parada
+    return curva
 
 
 def _referencia_ingenua(datos: Datos, corte: pd.Timestamp, v: pd.DataFrame):

@@ -356,12 +356,12 @@ Sin `make`, los pasos equivalentes son crear un entorno virtual, instalar con `p
 | `src/madre_coraje/estimacion.py` | Estado de cada contenedor (kg, ritmo, incertidumbre y riesgo de desborde). Misma tabla para los dos escenarios. |
 | `src/madre_coraje/llenado.py` | Modelo de llenado del escenario 2, ajustado solo con el histórico. |
 | `src/madre_coraje/validacion.py` | Validación temporal del modelo y contraste con los sensores. |
-| `src/madre_coraje/seleccion.py` | Regla que decide qué se recoge hoy. |
-| `src/madre_coraje/rutas.py` | Construcción de rutas, cálculo de horarios y comprobación de restricciones. |
+| `src/madre_coraje/seleccion.py` | Regla que decide qué es obligatorio recoger hoy y qué es opcional. |
+| `src/madre_coraje/rutas.py` | Modelo exacto de rutas, heurística, cálculo de horarios y comprobación de restricciones. |
 | `src/madre_coraje/planificador.py` | Une las piezas: plan del día, indicadores y hoja de ruta. |
 | `src/madre_coraje/diagnostico.py` | Indicadores de las rutas fijas (pregunta 1). |
 | `app/streamlit_app.py` | Front: mapa, indicadores, hoja de ruta descargable, modelo y diagnóstico. |
-| `tests/` | Pruebas de datos, restricciones, modelo de llenado y arranque del front. |
+| `tests/` | Pruebas de datos, restricciones, modelo de llenado, optimizador de rutas y arranque del front. |
 
 Los dos escenarios comparten el mismo motor. Solo cambia la información de la que parte `estimacion.py`: lecturas de sensores en el escenario 1 y el modelo de llenado en el escenario 2.
 
@@ -385,14 +385,14 @@ Una recogida observa la suma de los días transcurridos desde la anterior. Esa s
 | Poca historia | El ritmo de cada contenedor parte de la media de su grupo (residuo y ubicación) y se separa de ella según acumula visitas. |
 | Incertidumbre | La predicción es una distribución: ruido de la suma más incertidumbre sobre el ritmo del contenedor. |
 
-Validación temporal, ajustando hasta el 31/08/2026 y prediciendo las 427 recogidas posteriores. La referencia es el ritmo medio de cada contenedor por los días transcurridos. La alarma salta con una probabilidad de desborde del 15 % o más.
+Validación temporal, ajustando hasta el 31/08/2026 y prediciendo las 427 recogidas posteriores. La referencia es el ritmo medio de cada contenedor por los días transcurridos. La alarma salta con una probabilidad de desborde del 10 % o más, que es el riesgo máximo aceptado (sección 13).
 
 | | Modelo | Referencia |
 |---|---:|---:|
 | Error medio | 15,6 kg | 21,9 kg |
 | Sesgo | +1,9 kg | −10,4 kg |
-| Desbordes anticipados (de 91) | 89 | 72 |
-| Falsas alarmas | 62 | 21 |
+| Desbordes anticipados (de 91) | 91 | 73 |
+| Falsas alarmas | 74 | 22 |
 | Desbordes que esperaba | 94,6 | 38,7 |
 
 Frente a las lecturas reales del 23/11/2026, que no se usan para estimar, el modelo se equivoca de media 17,5 kg por contenedor en textil y 5,1 kg en aceite.
@@ -402,14 +402,60 @@ Dos límites que el histórico impone y que el modelo declara:
 - **Contenedores que se desbordan siempre.** Solo se conoce una cota inferior de su ritmo. El modelo los sitúa por encima de esa cota, con la incertidumbre del grupo.
 - **Fin de semana.** Casi todos los intervalos son múltiplos de 7 días, así que su efecto apenas se puede medir. Se estima con un único parámetro común a los dos residuos.
 
-## 13. Estado actual y supuestos
+## 13. Regla de recogida y rutas
 
-Todavía son provisionales dos piezas:
+### Qué se recoge hoy
 
-- **Rutas.** Heurística del vecino más cercano con vuelta a la base al llenarse el vehículo. No es óptima.
-- **Regla de selección.** Se recoge un contenedor si su probabilidad de desbordarse antes de la siguiente ruta supera el 15 %. El valor es un orden de magnitud y está pendiente de justificar con costes.
+La regla es la misma en los dos escenarios; solo cambia de dónde sale la probabilidad de desborde antes de la siguiente ruta (del sensor o del modelo de llenado).
 
-Supuestos tomados:
+- **Obligatorio.** Probabilidad de desborde del 10 % o más. Es el nivel de servicio: se recoge hoy salvo que no quepa en la jornada, y entonces se aplaza lo menos urgente.
+- **De paso.** Por debajo del 10 %, se recoge solo si desviarse a por él cuesta menos que su desborde esperado (probabilidad × coste de un desborde). Lo decide el optimizador junto con la ruta.
+
+El 10 % sale de los costes. Compensa adelantar una visita cuando `probabilidad × coste del desborde > coste de una parada más`. En las rutas del 23/11/2026 una parada más cuesta de media 3,22 € en textil y 1,96 € en aceite, frente a 30 € y 20 € del desborde: el punto de equilibrio es el 11 % y el 10 %. Además, es el umbral de menor coste total en la validación del modelo (en aceite el mínimo está en el 20 %, con diferencias de pocos euros), y el coste apenas cambia entre el 10 % y el 20 %.
+
+### Modelo matemático
+
+Conjuntos: contenedores candidatos `N`, obligatorios `B ⊆ N` y zona restringida `R ⊆ N`. `O` es la salida de la base y `E` la llegada.
+
+| Variable | Significado |
+|---|---|
+| `x_ij ∈ {0,1}` | El vehículo va de `i` a `j` directamente. |
+| `z_ij ∈ {0,1}` | Va de `i` a `j` pasando por la base a descargar. |
+| `f_a ≥ 0` | Kg a bordo en el arco `a`. |
+| `g_a ≥ 0` | Contenedores que quedan por visitar al recorrer `a`. |
+| `t_j ≥ 0` | Minuto de llegada a `j`. |
+| `y_j` | Suma de los arcos que entran en `j`: vale 1 si `j` se recoge. |
+
+Objetivo: minimizar el coste de la ruta (km del vehículo y horas de conductor, incluidos vaciados y descargas) más la penalización de los opcionales que no se recogen.
+
+| Restricción | Formulación |
+|---|---|
+| Un solo camino | Sale un arco de `O` y entra uno en `E`. |
+| Continuidad y servicio | En cada contenedor entra lo mismo que sale; `y_j = 1` si `j ∈ B`, `y_j ≤ 1` si no. |
+| Carga | Lo que sale de `j` menos lo que le llega directo es `kg_j · y_j`; `f_a ≤ Q · x_a`. Al pasar por la base la carga vuelve a cero. |
+| Varios viajes | Los arcos `z_ij` descargan en la base, así que no hay que fijar de antemano cuántos viajes hay. |
+| Sin ciclos sueltos | Lo que llega a `j` del flujo `g` menos lo que sale es `y_j`. |
+| Jornada | La suma de los minutos de los arcos usados no supera las 7 horas (no hay esperas). |
+| Ventana del centro | `t_j ≥ t_i + minutos_ij − M · (1 − x_ij)` y `t_j + vaciado ≤ 11:00` si `j ∈ R`. |
+
+### Exacta o heurística
+
+Se resuelve de forma **exacta** con el solver HiGHS que trae SciPy, porque el problema de un día es pequeño (entre 4 y 15 candidatos) y así se puede afirmar que la ruta es la óptima. El orden entre viajes solo importa por la ventana del centro: primero se resuelve el modelo sin ella, que es más pequeño, y solo si sus viajes no se pueden ordenar para cumplirla se resuelve el modelo completo.
+
+La **heurística** (construcción voraz y mejora local) queda como respaldo: se usa con más de 25 candidatos o si el solver agota el tiempo, y es la que escalaría a una red mayor. En tres de los cuatro casos del día encuentra el óptimo; en el cuarto se queda un 8 % por encima.
+
+### Rutas del 23/11/2026
+
+| Plan | Contenedores | Viajes | Kg | Km | Hora de fin | Coste de ruta | Desbordes esperados |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Escenario 1 · textil | 9 | 2 | 1.876 | 30,6 | 10:47 | 71,46 € | 0,01 |
+| Escenario 1 · aceite | 4 | 1 | 398 | 21,3 | 09:22 | 34,30 € | 0,02 |
+| Escenario 2 · textil | 14 (1 de paso) | 2 | 2.307 | 32,2 | 11:21 | 84,00 € | 0,40 |
+| Escenario 2 · aceite | 6 (2 de paso) | 1 | 559 | 21,4 | 09:30 | 37,16 € | 0,05 |
+
+Las cuatro son óptimas demostradas. Frente al vecino más cercano, la ruta de textil con sensores baja de 38,5 a 30,6 km y de 81,35 € a 71,46 €.
+
+## 14. Supuestos
 
 1. **Lecturas de sensores.** La lectura de las 06:00 de un día con recogida ya refleja el vaciado (así aparece en los datos). El error de una lectura se trata como una desviación típica de 4 puntos.
 2. **Ritmo con sensores.** Incremento medio diario de las últimas cuatro semanas, sin contar los días de recogida ni las lecturas saturadas (96 % o más). Del histórico solo se usan las fechas de recogida.
@@ -419,4 +465,5 @@ Supuestos tomados:
 6. **Zona centro.** El vaciado debe terminar antes de las 11:00.
 7. **Coste del conductor.** Se paga por las horas de ruta, desde las 08:00 hasta el fin de la última descarga.
 8. **Desbordes esperados.** Suma de las probabilidades de desborde antes de la siguiente ruta de los contenedores que hoy no se recogen.
-9. **Diagnóstico.** Los km de las rutas fijas se reconstruyen con la misma heurística, y las visitas sin peso se rellenan con la mediana anual del contenedor.
+9. **Prioridad.** Si no cabe todo lo obligatorio, se admite de más a menos urgente mientras exista una ruta válida. La comprobación es prudente: usa la construcción voraz.
+10. **Diagnóstico.** Los km de las rutas fijas se reconstruyen con el vecino más cercano, y las visitas sin peso se rellenan con la mediana anual del contenedor.

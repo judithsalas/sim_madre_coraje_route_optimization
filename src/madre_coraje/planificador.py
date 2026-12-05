@@ -9,10 +9,11 @@ import pandas as pd
 from .config import FECHA_PLAN, PARAMS, Parametros, Residuo
 from .datos import Datos
 from .estimacion import estimar
-from .rutas import Viaje, evaluar, hora, ruta_voraz
-from .seleccion import seleccionar
+from .rutas import Solucion, Viaje, admitir, evaluar, hora, optimizar
+from .seleccion import clasificar
 
 RECOGER, APLAZADO, ESPERAR = "recoger", "aplazado", "esperar"
+POR_RIESGO, DE_PASO = "riesgo alto", "de paso"
 
 
 @dataclass(frozen=True)
@@ -20,10 +21,12 @@ class PlanDia:
     fecha: pd.Timestamp
     escenario: str
     residuo: Residuo
-    # Estado de los contenedores de este residuo, con su ubicación y la columna `accion`:
-    # recoger (va en la ruta), aplazado (hacía falta pero no cabe) o esperar.
+    # Estado de los contenedores de este residuo, con su ubicación y dos columnas más:
+    #   accion: recoger (va en la ruta), aplazado (hacía falta pero no cabe) o esperar;
+    #   motivo: por qué se recoge: riesgo alto (obligatorio) o de paso (opcional que compensa).
     estado: pd.DataFrame
     viajes: list[Viaje]
+    solucion: Solucion  # cómo se obtuvo la ruta y a qué distancia está del óptimo
     indicadores: dict[str, float]
 
     @property
@@ -43,6 +46,7 @@ class PlanDia:
                 "hora_llegada": hora(p.llegada_min),
                 "kg_esperados": round(p.kg),
                 "nivel_pct": round(e.at[p.id, "nivel_pct"]),
+                "motivo": e.at[p.id, "motivo"],
                 "accion": RECOGER,
             }
             for orden, (v, p) in enumerate(((v, p) for v in self.viajes for p in v.paradas), start=1)
@@ -54,13 +58,14 @@ class PlanDia:
                 "ubicacion": e.at[cid, "ubicacion"],
                 "kg_esperados": round(e.at[cid, "kg_hoy"]),
                 "nivel_pct": round(e.at[cid, "nivel_pct"]),
+                "motivo": POR_RIESGO,
                 "accion": APLAZADO,
             }
             for cid in self.aplazados
         ]
         columnas = [
             "orden", "viaje", "contenedor", "barrio", "ubicacion",
-            "hora_llegada", "kg_esperados", "nivel_pct", "accion",
+            "hora_llegada", "kg_esperados", "nivel_pct", "motivo", "accion",
         ]  # fmt: skip
         hoja = pd.DataFrame(filas, columns=columnas)
         return hoja.astype({"orden": "Int64", "viaje": "Int64"})
@@ -82,22 +87,25 @@ def planificar_dia(
     restringida = estado["restringida"].to_dict()
     km = datos.km
 
-    # Restricción 5: si no cabe todo, se quedan fuera los menos urgentes. Se van
-    # admitiendo de más a menos urgente y solo entra el que sigue dejando una ruta válida.
-    aceptados: list[str] = []
-    aplazados: list[str] = []
-    for cid in seleccionar(estado, params):
-        _, fuera = ruta_voraz([*aceptados, cid], kg, restringida, km, residuo, params)
-        (aplazados if fuera else aceptados).append(cid)
+    # Qué hace falta (obligatorios) y qué puede compensar (opcionales, con su penalización).
+    por_urgencia, penalizacion = clasificar(estado, residuo, params)
+    # Restricción 5: si no cabe todo lo obligatorio, se quedan fuera los menos urgentes.
+    obligatorios, aplazados = admitir(por_urgencia, kg, restringida, km, residuo, params)
+    solucion = optimizar(obligatorios, penalizacion, kg, restringida, km, residuo, params)
+    viajes = evaluar(solucion.secuencias, kg, km, residuo, params)
 
-    secuencias, _ = ruta_voraz(aceptados, kg, restringida, km, residuo, params)
-    viajes = evaluar(secuencias, kg, km, residuo, params)
-
+    en_ruta = [c for viaje in solucion.secuencias for c in viaje]
     estado["accion"] = ESPERAR
-    estado.loc[aceptados, "accion"] = RECOGER
+    estado.loc[en_ruta, "accion"] = RECOGER
     estado.loc[aplazados, "accion"] = APLAZADO
+    estado["motivo"] = ""
+    estado.loc[[c for c in en_ruta if c in penalizacion], "motivo"] = DE_PASO
+    estado.loc[[*obligatorios, *aplazados], "motivo"] = POR_RIESGO
 
-    return PlanDia(fecha, escenario, residuo, estado, viajes, _indicadores(estado, viajes, residuo, params))
+    indicadores = _indicadores(estado, viajes, residuo, params)
+    indicadores["de_paso"] = int((estado["motivo"] == DE_PASO).sum())
+    indicadores["gap_pct"] = solucion.gap_pct
+    return PlanDia(fecha, escenario, residuo, estado, viajes, solucion, indicadores)
 
 
 def _indicadores(

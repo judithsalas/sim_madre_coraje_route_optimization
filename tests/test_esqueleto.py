@@ -10,9 +10,9 @@ from madre_coraje.config import BASE, HISTORICO, PARAMS, SENSORES
 from madre_coraje.datos import cargar
 from madre_coraje.diagnostico import diagnostico
 from madre_coraje.estimacion import dias_hasta_siguiente_ruta, estimar
-from madre_coraje.planificador import APLAZADO, RECOGER, planificar_dia
+from madre_coraje.planificador import APLAZADO, POR_RIESGO, RECOGER, planificar_dia
 from madre_coraje.rutas import evaluar, ruta_voraz, violaciones
-from madre_coraje.seleccion import seleccionar
+from madre_coraje.seleccion import clasificar
 
 APP = Path(__file__).resolve().parents[1] / "app" / "streamlit_app.py"
 
@@ -44,11 +44,15 @@ def test_plan_valido(datos, escenario, tipo):
 
     assert violaciones(plan.viajes, restringida, plan.residuo) == []
 
-    # Todo lo que la regla pide recoger está en la ruta o figura como aplazado.
     en_ruta = [i for v in plan.viajes for i in v.ids]
     assert sorted(en_ruta) == sorted(plan.estado.index[plan.estado["accion"] == RECOGER])
-    pedidos = seleccionar(plan.estado)
-    assert sorted(pedidos) == sorted(en_ruta + plan.aplazados)
+    # Nivel de servicio: todo lo que supera el riesgo máximo va en la ruta o figura como aplazado.
+    obligatorios, opcionales = clasificar(plan.estado, plan.residuo)
+    assert set(obligatorios) <= set(en_ruta) | set(plan.aplazados)
+    # Lo demás que se recoge es un opcional que compensa.
+    assert set(en_ruta) - set(obligatorios) <= set(opcionales)
+    # La ruta es la óptima, o está demostrado que queda muy cerca.
+    assert plan.solucion.gap_pct < 5
 
     hoja = plan.hoja_de_ruta()
     assert hoja.loc[hoja["accion"] == RECOGER, "orden"].tolist() == list(range(1, len(en_ruta) + 1))
@@ -75,7 +79,8 @@ def test_si_no_cabe_todo_se_aplazan_los_menos_urgentes(datos):
 
     assert plan.aplazados
     assert violaciones(plan.viajes, plan.estado["restringida"].to_dict(), textil, params) == []
-    servido = plan.estado.loc[plan.estado["accion"] == RECOGER, "p_desborde"].min()
+    obligatorio = plan.estado["motivo"] == POR_RIESGO
+    servido = plan.estado.loc[obligatorio & (plan.estado["accion"] == RECOGER), "p_desborde"].min()
     aplazado = plan.estado.loc[plan.estado["accion"] == APLAZADO, "p_desborde"].max()
     assert servido >= aplazado
 

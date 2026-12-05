@@ -63,10 +63,13 @@ class Parametros:
     # El enunciado da ±4 puntos; en las lecturas la desviación típica medida es ~4,4.
     sigma_sensor_pct: float = 4.0
 
-    # Riesgo máximo aceptado de que un contenedor se desborde antes de la siguiente
-    # ruta. PROVISIONAL: orden de magnitud de (coste de una visita más, ~4-5 €) /
-    # (coste de un desborde, 30 €). Lo sustituirá la regla de precio por contenedor.
-    riesgo_max: float = 0.15
+    # Riesgo máximo aceptado de que un contenedor se desborde antes de la siguiente ruta.
+    # Por encima, recogerlo es obligatorio (nivel de servicio). Sale de los costes: compensa
+    # adelantar una visita cuando  p × coste del desborde > coste de una parada más. Una
+    # parada más cuesta de media ~3 € en textil y ~2 € en aceite (rutas del 23-nov) frente a
+    # 30 € y 20 € del desborde: p ≈ 0,10 en los dos. Es también el umbral de menor coste en
+    # la validación del modelo (pestaña «Modelo de llenado»).
+    riesgo_max: float = 0.10
 
     residuos: Mapping[str, Residuo] = field(default_factory=_residuos)
 

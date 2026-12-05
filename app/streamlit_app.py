@@ -16,7 +16,7 @@ from madre_coraje.datos import cargar
 from madre_coraje.diagnostico import diagnostico, estados_por_contenedor
 from madre_coraje.llenado import ModeloLlenado, ajustar
 from madre_coraje.planificador import APLAZADO, RECOGER, PlanDia, planificar_dia
-from madre_coraje.rutas import hora, violaciones
+from madre_coraje.rutas import coste_medio_parada, hora, violaciones
 from madre_coraje.validacion import (
     CORTE,
     MODELO,
@@ -106,7 +106,8 @@ def indicadores(plan: PlanDia) -> None:
     c[0].metric(
         "Contenedores",
         num(i["contenedores"]),
-        help=f"{i['viajes']} viaje(s). Aplazados por falta de hueco: {i['aplazados']}.",
+        help=f"{i['viajes']} viaje(s). Recogidos de paso: {i['de_paso']}. "
+        f"Aplazados por falta de hueco: {i['aplazados']}.",
     )
     c[1].metric("Kg a recoger", num(i["kg"]))
     c[2].metric("Km", num(i["km"], 1))
@@ -150,7 +151,7 @@ def mapa(plan: PlanDia, base: pd.Series) -> pdk.Deck:
         en_ruta = cid in paradas
         if en_ruta:
             orden, viaje, llegada = paradas[cid]
-            hoy = f"parada {orden} (viaje {viaje}), llegada {hora(llegada)}"
+            hoy = f"parada {orden} (viaje {viaje}), llegada {hora(llegada)} · {c['motivo']}"
         elif c["accion"] == APLAZADO:
             hoy = "aplazado, no cabe en la jornada"
         else:
@@ -269,13 +270,27 @@ def pestana_plan(d, escenario: str, tipo: str) -> None:
         st.error("El plan incumple restricciones: " + "; ".join(fallos))
 
     indicadores(plan)
+    notas = []
+    gap = plan.indicadores["gap_pct"]
+    if plan.viajes and gap == 0:
+        notas.append("Ruta óptima demostrada.")
+    elif plan.viajes and gap > 0:
+        notas.append(f"Mejor ruta encontrada: a menos de un {num(gap, 1)} % de la óptima.")
+    elif plan.viajes:
+        notas.append("Ruta heurística: no se ha comprobado si es la óptima.")
+    de_paso = plan.indicadores["de_paso"]
+    if de_paso:
+        cuantos = "1 contenedor se recoge" if de_paso == 1 else f"{de_paso} contenedores se recogen"
+        notas.append(f"{cuantos} de paso: desviarse cuesta menos que su desborde esperado.")
     if escenario == HISTORICO:
-        st.caption(
-            "Niveles estimados por el modelo de llenado, solo con el histórico de recogidas. "
-            "Los desbordes esperados son los que prevé ese mismo modelo."
+        notas.append(
+            "Niveles estimados por el modelo de llenado, solo con el histórico de recogidas; "
+            "los desbordes esperados son los que prevé ese mismo modelo."
         )
+    if notas:
+        st.caption(" ".join(notas))
 
-    izquierda, derecha = st.columns([3, 2], gap="large")
+    izquierda, derecha = st.columns([5, 4], gap="large")
     with izquierda:
         st.pydeck_chart(mapa(plan, d.base), height=560)
         leyenda(plan)
@@ -288,18 +303,20 @@ def pestana_plan(d, escenario: str, tipo: str) -> None:
             st.info("Hoy no hace falta recoger ningún contenedor.")
         else:
             st.dataframe(
-                # La ubicación va en el CSV; aquí se quita para que la tabla quepa sin desplazarla.
-                en_ruta.drop(columns=["accion", "ubicacion"]),
+                # Ubicación y nivel van en el CSV; aquí se quitan para que la tabla quepa sin desplazarla.
+                en_ruta.drop(columns=["accion", "ubicacion", "nivel_pct"]),
                 hide_index=True,
                 height=min(38 + 35 * len(en_ruta), 420),
                 column_config={
-                    "orden": st.column_config.NumberColumn("Orden", width=55),
+                    "orden": st.column_config.NumberColumn("Orden", width=50),
                     "viaje": st.column_config.NumberColumn("Viaje", width=50),
-                    "contenedor": st.column_config.TextColumn("Contenedor", width=85),
+                    "contenedor": st.column_config.TextColumn("Contenedor", width=80),
                     "barrio": "Barrio",
                     "hora_llegada": st.column_config.TextColumn("Llegada", width=65),
                     "kg_esperados": st.column_config.NumberColumn("Kg", format="%.0f", width=50),
-                    "nivel_pct": st.column_config.NumberColumn("Nivel", format="%.0f %%", width=60),
+                    "motivo": st.column_config.TextColumn(
+                        "Motivo", width=95, help="Riesgo alto: obligatorio. De paso: opcional que compensa."
+                    ),
                 },
             )
         aplazados = hoja[hoja["accion"] == APLAZADO]
@@ -321,7 +338,7 @@ def pestana_plan(d, escenario: str, tipo: str) -> None:
         tabla["p_desborde"] = 100 * tabla["p_desborde"]
         st.dataframe(
             tabla[
-                ["id", "barrio", "ubicacion", "nivel_pct", "kg_hoy", "ritmo", "p_desborde", "accion", "fuente"]
+                ["id", "barrio", "ubicacion", "nivel_pct", "kg_hoy", "ritmo", "p_desborde", "accion", "motivo", "fuente"]
             ],
             hide_index=True,
             column_config={
@@ -333,6 +350,7 @@ def pestana_plan(d, escenario: str, tipo: str) -> None:
                 "ritmo": st.column_config.NumberColumn("Kg/día", format="%.1f"),
                 "p_desborde": st.column_config.NumberColumn("Riesgo de desborde", format="%.0f %%"),
                 "accion": "Hoy",
+                "motivo": "Motivo",
                 "fuente": "Fuente",
             },
         )
@@ -485,7 +503,18 @@ def pestana_modelo(tipo: str) -> None:
         )
     with derecha:
         st.markdown("**Si se acepta más o menos riesgo**")
-        curva = curva_de_riesgo(visitas[visitas["tipo"] == tipo]).reset_index()
+        # Lo que cuesta una parada más, medido en las rutas del día de los dos escenarios.
+        parada = float(
+            np.nanmean(
+                [
+                    coste_medio_parada(plan.solucion.secuencias, d.km, residuo)
+                    for plan in (plan_del_dia(SENSORES, tipo), plan_del_dia(HISTORICO, tipo))
+                ]
+            )
+        )
+        curva = curva_de_riesgo(
+            visitas[visitas["tipo"] == tipo], coste_desborde=residuo.coste_desborde, coste_parada=parada
+        ).reset_index()
         curva["riesgo_max"] = 100 * curva["riesgo_max"]
         st.dataframe(
             curva,
@@ -495,11 +524,14 @@ def pestana_modelo(tipo: str) -> None:
                 "anticipados": "Anticipados",
                 "no_anticipados": "No anticipados",
                 "falsas_alarmas": "Falsas alarmas",
+                "coste": st.column_config.NumberColumn("Coste", format="%.0f €"),
             },
         )
         st.caption(
-            "Un desborde no anticipado cuesta "
-            f"{num(residuo.coste_desborde)} €; una falsa alarma, una visita adelantada."
+            f"Coste = desbordes no anticipados × {num(residuo.coste_desborde)} € + falsas alarmas × "
+            f"{num(parada, 2)} €, que es lo que cuesta de media una parada más en las rutas del día. "
+            f"El punto de equilibrio es {num(parada, 2)} / {num(residuo.coste_desborde)} ≈ "
+            f"{num(100 * parada / residuo.coste_desborde)} %; se usa el {num(100 * PARAMS.riesgo_max)} %."
         )
 
     # --- Lo que ha aprendido -------------------------------------------------
