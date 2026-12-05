@@ -14,8 +14,17 @@ import streamlit as st
 from madre_coraje.config import ESCENARIOS, FECHA_PLAN, HISTORICO, PARAMS, SENSORES
 from madre_coraje.datos import cargar
 from madre_coraje.diagnostico import diagnostico, estados_por_contenedor
+from madre_coraje.llenado import ModeloLlenado, ajustar
 from madre_coraje.planificador import APLAZADO, RECOGER, PlanDia, planificar_dia
 from madre_coraje.rutas import hora, violaciones
+from madre_coraje.validacion import (
+    CORTE,
+    MODELO,
+    REFERENCIA,
+    curva_de_riesgo,
+    error_frente_a_sensores,
+    validar,
+)
 
 # Colores de estado para el nivel de llenado: (desde %, etiqueta, relleno, texto encima).
 BLANCO, TINTA = [255, 255, 255], [11, 11, 11]
@@ -30,7 +39,7 @@ VIAJES = [
     [42, 120, 214], [235, 104, 52], [27, 175, 122], [237, 161, 0],
     [232, 123, 164], [0, 131, 0], [98, 80, 214], [227, 73, 72],
 ]  # fmt: skip
-AZUL = "#2a78d6"
+AZUL, NARANJA, GRIS = "#2a78d6", "#eb6834", "#898781"
 
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 MESES = [
@@ -63,6 +72,27 @@ def css(rgb: list[int]) -> str:
 @st.cache_resource
 def datos():
     return cargar()
+
+
+@st.cache_resource
+def plan_del_dia(escenario: str, tipo: str) -> PlanDia:
+    return planificar_dia(datos(), escenario, tipo)
+
+
+@st.cache_resource
+def validacion():
+    return validar(datos())
+
+
+@st.cache_resource
+def modelo_del_plan() -> ModeloLlenado:
+    """El modelo con el que se planifica: ajustado con todo lo anterior al día del plan."""
+    return ajustar(datos(), FECHA_PLAN - pd.Timedelta(days=1))
+
+
+@st.cache_resource
+def contraste_con_sensores() -> pd.DataFrame:
+    return error_frente_a_sensores(datos())
 
 
 # ----------------------------------------------------------------------------
@@ -231,7 +261,7 @@ def leyenda(plan: PlanDia) -> None:
 
 
 def pestana_plan(d, escenario: str, tipo: str) -> None:
-    plan = planificar_dia(d, escenario, tipo)
+    plan = plan_del_dia(escenario, tipo)
     residuo = plan.residuo
 
     fallos = violaciones(plan.viajes, plan.estado["restringida"].to_dict(), residuo)
@@ -241,8 +271,8 @@ def pestana_plan(d, escenario: str, tipo: str) -> None:
     indicadores(plan)
     if escenario == HISTORICO:
         st.caption(
-            "Niveles estimados solo con el histórico de recogidas (modelo de referencia, "
-            "provisional). Los desbordes esperados son los que prevé ese mismo modelo."
+            "Niveles estimados por el modelo de llenado, solo con el histórico de recogidas. "
+            "Los desbordes esperados son los que prevé ese mismo modelo."
         )
 
     izquierda, derecha = st.columns([3, 2], gap="large")
@@ -268,8 +298,8 @@ def pestana_plan(d, escenario: str, tipo: str) -> None:
                     "contenedor": st.column_config.TextColumn("Contenedor", width=85),
                     "barrio": "Barrio",
                     "hora_llegada": st.column_config.TextColumn("Llegada", width=65),
-                    "kg_esperados": st.column_config.NumberColumn("Kg", format="%d", width=50),
-                    "nivel_pct": st.column_config.NumberColumn("Nivel", format="%d %%", width=60),
+                    "kg_esperados": st.column_config.NumberColumn("Kg", format="%.0f", width=50),
+                    "nivel_pct": st.column_config.NumberColumn("Nivel", format="%.0f %%", width=60),
                 },
             )
         aplazados = hoja[hoja["accion"] == APLAZADO]
@@ -298,10 +328,10 @@ def pestana_plan(d, escenario: str, tipo: str) -> None:
                 "id": "Contenedor",
                 "barrio": "Barrio",
                 "ubicacion": "Ubicación",
-                "nivel_pct": st.column_config.NumberColumn("Nivel", format="%d %%"),
-                "kg_hoy": st.column_config.NumberColumn("Kg hoy", format="%d"),
+                "nivel_pct": st.column_config.NumberColumn("Nivel", format="%.0f %%"),
+                "kg_hoy": st.column_config.NumberColumn("Kg hoy", format="%.0f"),
                 "ritmo": st.column_config.NumberColumn("Kg/día", format="%.1f"),
-                "p_desborde": st.column_config.NumberColumn("Riesgo de desborde", format="%d %%"),
+                "p_desborde": st.column_config.NumberColumn("Riesgo de desborde", format="%.0f %%"),
                 "accion": "Hoy",
                 "fuente": "Fuente",
             },
@@ -399,10 +429,152 @@ def pestana_diagnostico(d, tipo: str, anio: int = 2025) -> None:
                 "barrio": "Barrio",
                 "ubicacion": "Ubicación",
                 "visitas": "Visitas",
-                "pct_desbordado": st.column_config.NumberColumn("Desbordado", format="%d %%"),
-                "pct_casi_vacio": st.column_config.NumberColumn("Casi vacío", format="%d %%"),
+                "pct_desbordado": st.column_config.NumberColumn("Desbordado", format="%.0f %%"),
+                "pct_casi_vacio": st.column_config.NumberColumn("Casi vacío", format="%.0f %%"),
             },
         )
+
+
+# ----------------------------------------------------------------------------
+# Modelo de llenado (escenario 2)
+# ----------------------------------------------------------------------------
+
+FILAS_VALIDACION = [
+    ("Recogidas posteriores al corte", "visitas", 0, ""),
+    ("Error medio", "error_medio_kg", 1, " kg"),
+    ("Sesgo (positivo = estima de más)", "sesgo_kg", 1, " kg"),
+    ("Desbordes reales", "desbordes_reales", 0, ""),
+    ("Desbordes anticipados", "anticipados", 0, ""),
+    ("Desbordes no anticipados", "no_anticipados", 0, ""),
+    ("Falsas alarmas", "falsas_alarmas", 0, ""),
+    ("Desbordes que esperaba (suma de probabilidades)", "desbordes_esperados", 1, ""),
+]
+MESES_LARGOS = {
+    "ene": "enero", "feb": "febrero", "mar": "marzo", "abr": "abril", "may": "mayo", "jun": "junio",
+    "jul": "julio", "ago": "agosto", "sep": "septiembre", "oct": "octubre", "nov": "noviembre",
+    "dic": "diciembre",
+}  # fmt: skip
+
+
+def pestana_modelo(tipo: str) -> None:
+    visitas, resumen, _ = validacion()
+    residuo = PARAMS.residuos[tipo]
+    m, ref = resumen.loc[(MODELO, tipo)], resumen.loc[(REFERENCIA, tipo)]
+
+    st.subheader(
+        f"{residuo.nombre}: el modelo anticipa {num(m['anticipados'])} de los "
+        f"{num(m['desbordes_reales'])} desbordes; el ritmo medio, {num(ref['anticipados'])}"
+    )
+    st.caption(
+        f"Validación temporal: ajustado con las recogidas hasta el {CORTE:%d/%m/%Y} y probado "
+        f"con las posteriores, sin volver a ajustar. Alarma = probabilidad de desborde de al "
+        f"menos el {num(100 * PARAMS.riesgo_max)} %."
+    )
+    izquierda, derecha = st.columns([3, 2], gap="large")
+    with izquierda:
+        st.table(
+            pd.DataFrame(
+                {
+                    "Modelo de llenado": [num(m[c], dec) + suf for _, c, dec, suf in FILAS_VALIDACION],
+                    "Referencia (ritmo medio × días)": [
+                        num(ref[c], dec) + suf for _, c, dec, suf in FILAS_VALIDACION
+                    ],
+                },
+                index=[etq for etq, *_ in FILAS_VALIDACION],
+            )
+        )
+    with derecha:
+        st.markdown("**Si se acepta más o menos riesgo**")
+        curva = curva_de_riesgo(visitas[visitas["tipo"] == tipo]).reset_index()
+        curva["riesgo_max"] = 100 * curva["riesgo_max"]
+        st.dataframe(
+            curva,
+            hide_index=True,
+            column_config={
+                "riesgo_max": st.column_config.NumberColumn("Riesgo máximo", format="%.0f %%"),
+                "anticipados": "Anticipados",
+                "no_anticipados": "No anticipados",
+                "falsas_alarmas": "Falsas alarmas",
+            },
+        )
+        st.caption(
+            "Un desborde no anticipado cuesta "
+            f"{num(residuo.coste_desborde)} €; una falsa alarma, una visita adelantada."
+        )
+
+    # --- Lo que ha aprendido -------------------------------------------------
+    r = modelo_del_plan().resumen()
+    curvas = r["por_tipo"].rename(index={t: PARAMS.residuos[t].nombre for t in r["por_tipo"].index})
+    largo = curvas.rename_axis("residuo").reset_index().melt("residuo", var_name="mes", value_name="factor")
+    propio = r["por_tipo"].loc[tipo]
+    altos = " y ".join(MESES_LARGOS[k] for k in propio.nlargest(2).index)
+    st.subheader(
+        f"{residuo.nombre}: lo que más llena es {altos}; lo que menos, {MESES_LARGOS[propio.idxmin()]}"
+    )
+    base = alt.Chart(largo).encode(
+        x=alt.X("mes:N", sort=list(MESES_LARGOS), title=None, axis=alt.Axis(labelAngle=0)),
+        y=alt.Y("factor:Q", title="Depósito diario (1 = media del año)", scale=alt.Scale(zero=False)),
+        color=alt.Color(
+            "residuo:N",
+            scale=alt.Scale(domain=["Textil", "Aceite"], range=[AZUL, NARANJA]),
+            legend=alt.Legend(title=None, orient="top"),
+        ),
+        tooltip=[
+            alt.Tooltip("residuo:N", title="Residuo"),
+            alt.Tooltip("mes:N", title="Mes"),
+            alt.Tooltip("factor:Q", title="Factor", format=".2f"),
+        ],
+    )
+    media_anual = alt.Chart(pd.DataFrame({"y": [1.0]})).mark_rule(color=GRIS, strokeWidth=1).encode(y="y:Q")
+    grafico = media_anual + base.mark_line(strokeWidth=2) + base.mark_point(size=70, filled=True, opacity=1)
+    st.altair_chart(grafico.properties(height=300), use_container_width=True)
+
+    g = r["generales"].loc[tipo]
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Crecimiento anual", f"{num(g['crecimiento_anual_pct'], 1)} %")
+    c2.metric(
+        "Fin de semana frente a laborable",
+        f"× {num(g['finde_frente_a_laborable'], 2)}",
+        help="Estimación débil: casi todos los intervalos del histórico son múltiplos de 7 días.",
+    )
+    if (tipo, "colegio") in r["estacionalidad"].index:
+        colegio = r["estacionalidad"].loc[(tipo, "colegio"), "ago"] / propio["ago"]
+        c3.metric(
+            "Colegios en agosto",
+            f"× {num(colegio, 2)}",
+            help="Depósito de los contenedores junto a colegios frente al resto, en agosto.",
+        )
+    with st.expander("Ver la estacionalidad por ubicación"):
+        tabla = r["estacionalidad"].loc[tipo].rename_axis("Ubicación").round(2)
+        st.dataframe(tabla.rename(columns=str.capitalize))
+
+    # --- Contraste con los sensores el día del plan --------------------------
+    contraste = contraste_con_sensores()
+    e = contraste[contraste["tipo"] == tipo]
+    medio = e["error_kg"].abs().mean()
+    capacidad = d.contenedores.loc[e.index, "capacidad_kg"].iloc[0]
+    st.subheader(
+        f"{residuo.nombre}, {FECHA_PLAN.day} de {MESES[FECHA_PLAN.month - 1]}: el modelo se equivoca de media "
+        f"{num(medio, 1)} kg por contenedor frente al sensor"
+    )
+    st.caption(
+        f"Eso es un {num(100 * medio / capacidad)} % de la capacidad. Las lecturas del sensor no se usan "
+        f"para estimar, solo para esta comprobación; el propio sensor tiene un error típico de "
+        f"{num(PARAMS.sigma_sensor_pct)} puntos. Contenedores con lectura ese día: {len(e)}."
+    )
+    peores = e.reindex(e["error_kg"].abs().sort_values(ascending=False).index).head(8).reset_index()
+    st.dataframe(
+        peores[["id", "barrio", "ubicacion", "nivel_sensor_pct", "nivel_modelo_pct", "error_kg"]],
+        hide_index=True,
+        column_config={
+            "id": "Contenedor",
+            "barrio": "Barrio",
+            "ubicacion": "Ubicación",
+            "nivel_sensor_pct": st.column_config.NumberColumn("Nivel según sensor", format="%.0f %%"),
+            "nivel_modelo_pct": st.column_config.NumberColumn("Nivel según modelo", format="%.0f %%"),
+            "error_kg": st.column_config.NumberColumn("Error del modelo (kg)", format="%+.0f"),
+        },
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -422,8 +594,12 @@ tipo = c2.radio(
     "Residuo", list(PARAMS.residuos), format_func=lambda t: PARAMS.residuos[t].nombre, horizontal=True
 )
 
-plan_tab, diag_tab = st.tabs(["Plan del día", "Diagnóstico de las rutas fijas"])
+plan_tab, modelo_tab, diag_tab = st.tabs(
+    ["Plan del día", "Modelo de llenado", "Diagnóstico de las rutas fijas"]
+)
 with plan_tab:
     pestana_plan(d, escenario, tipo)
+with modelo_tab:
+    pestana_modelo(tipo)
 with diag_tab:
     pestana_diagnostico(d, tipo)

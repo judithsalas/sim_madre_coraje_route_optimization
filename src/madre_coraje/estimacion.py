@@ -7,19 +7,15 @@ front trabajan sobre esta tabla sin saber de qué escenario viene.
 Columnas de la tabla (índice = id):
     tipo, capacidad_kg
     kg_hoy           kg esperados dentro del contenedor, entre 0 y la capacidad
-    sigma_hoy        desviación típica de esa estimación, en kg
-    ritmo            kg/día esperados
-    sigma_ritmo      desviación típica del ritmo, en kg/día
+    sigma_hoy        desviación típica de lo depositado hasta hoy, en kg
+    ritmo            kg/día esperados hasta la siguiente ruta
     dias_siguiente   días hasta la siguiente ruta de ese residuo
-    kg_siguiente     kg que habría en la siguiente ruta si hoy no se recoge
-                     (sin recortar: puede superar la capacidad)
+    kg_siguiente     kg que se habrían depositado en la siguiente ruta si hoy no se
+                     recoge (sin recortar: puede superar la capacidad)
     sigma_siguiente  desviación típica de kg_siguiente
     p_desborde       P(desbordarse antes de la siguiente ruta | hoy no se recoge)
     nivel_pct        kg_hoy en % de la capacidad
     fuente           de dónde sale kg_hoy
-
-Los dos estimadores de este fichero son deliberadamente simples: son la referencia
-que tiene que batir el modelo de llenado definitivo.
 """
 
 from __future__ import annotations
@@ -30,6 +26,7 @@ from statistics import NormalDist
 import numpy as np
 import pandas as pd
 
+from . import llenado
 from .config import FECHA_PLAN, HISTORICO, PARAMS, SENSORES, Parametros
 from .datos import Datos
 
@@ -37,10 +34,6 @@ from .datos import Datos
 SATURACION_PCT = 96.0  # por encima, la lectura está recortada en 100 y no informa del ritmo
 VENTANA_RITMO_DIAS = 28  # cuatro semanas completas, para promediar el efecto del fin de semana
 MIN_INCREMENTOS = 5  # con menos incrementos válidos se usa el ritmo del grupo
-
-# --- Escenario 2 ---
-MIN_VISITAS_RITMO = 2  # con menos visitas con peso se usa el ritmo del grupo
-MIN_VISITAS_SIGMA = 5  # con menos, la dispersión propia no es fiable y se usa la del grupo
 
 
 def dias_hasta_siguiente_ruta(fecha: pd.Timestamp, dias_ruta: tuple[int, ...]) -> int:
@@ -66,30 +59,15 @@ def estimar(
     else:
         raise ValueError(f"Escenario desconocido: {escenario!r}")
 
-    cap = cont["capacidad_kg"]
-    latente = est["latente_hoy"].clip(lower=0)
-    out = pd.DataFrame({"tipo": cont["tipo"], "capacidad_kg": cap})
-    out["kg_hoy"] = latente.clip(upper=cap)
-    out["sigma_hoy"] = est["sigma_hoy"]
-    out["ritmo"] = est["ritmo"]
-    out["sigma_ritmo"] = est["sigma_ritmo"]
+    out = pd.DataFrame({"tipo": cont["tipo"], "capacidad_kg": cont["capacidad_kg"]})
+    for col in ("kg_hoy", "sigma_hoy", "ritmo"):
+        out[col] = est[col]
     out["dias_siguiente"] = h
-    out["kg_siguiente"] = latente + est["ritmo"] * h
-    out["sigma_siguiente"] = est["sigma_siguiente"]
-    out["p_desborde"] = [
-        _p_supera(c, mu, s)
-        for c, mu, s in zip(cap, out["kg_siguiente"], out["sigma_siguiente"])
-    ]
-    out["nivel_pct"] = 100 * out["kg_hoy"] / cap
+    for col in ("kg_siguiente", "sigma_siguiente", "p_desborde"):
+        out[col] = est[col]
+    out["nivel_pct"] = 100 * out["kg_hoy"] / out["capacidad_kg"]
     out["fuente"] = est["fuente"]
     return out
-
-
-def _p_supera(umbral: float, media: float, sigma: float) -> float:
-    """P(X >= umbral) con X normal."""
-    if sigma <= 0:
-        return float(media >= umbral)
-    return 1 - NormalDist(media, sigma).cdf(umbral)
 
 
 # ----------------------------------------------------------------------------
@@ -152,13 +130,26 @@ def _con_sensores(
         filas.append((nivel, sigma_nivel, fuente))
 
     est = pd.DataFrame(filas, index=cont.index, columns=["nivel", "sigma_nivel", "fuente"])
-    a_kg = cont["capacidad_kg"] / 100
-    est["latente_hoy"] = est["nivel"] * a_kg
+    cap = cont["capacidad_kg"]
+    a_kg = cap / 100
+    latente = (est["nivel"] * a_kg).clip(lower=0)
+    est["kg_hoy"] = latente.clip(upper=cap)
     est["sigma_hoy"] = est["sigma_nivel"] * a_kg
     est["ritmo"] = ritmos["ritmo"] * a_kg
-    est["sigma_ritmo"] = ritmos["sigma_ritmo"] * a_kg
-    est["sigma_siguiente"] = np.hypot(est["sigma_hoy"], est["sigma_ritmo"] * h)
+    est["kg_siguiente"] = latente + est["ritmo"] * h
+    est["sigma_siguiente"] = np.hypot(est["sigma_hoy"], ritmos["sigma_ritmo"] * a_kg * h)
+    est["p_desborde"] = [
+        _p_supera_normal(c, mu, s)
+        for c, mu, s in zip(cap, est["kg_siguiente"], est["sigma_siguiente"])
+    ]
     return est
+
+
+def _p_supera_normal(umbral: float, media: float, sigma: float) -> float:
+    """P(X >= umbral) con X normal."""
+    if sigma <= 0:
+        return float(media >= umbral)
+    return 1 - NormalDist(media, sigma).cdf(umbral)
 
 
 def _ritmo_sensor(
@@ -195,41 +186,25 @@ def _ritmo_sensor(
 
 
 def _sin_sensores(datos: Datos, cont: pd.DataFrame, fecha: pd.Timestamp, h: pd.Series) -> pd.DataFrame:
-    """Referencia trivial: ritmo medio de toda la historia × días desde la última recogida.
+    """Modelo de llenado ajustado con las recogidas anteriores a `fecha`. No usa `datos.sensores`.
 
-    No usa `datos.sensores`. Limitaciones que el modelo definitivo debe resolver:
-      - sin estacionalidad ni tendencia (toda la historia pesa igual);
-      - las visitas desbordadas entran con el peso anotado, que es una cota inferior
-        de lo depositado, así que el ritmo de los contenedores rápidos queda por debajo;
-      - la incertidumbre es la dispersión bruta del ritmo entre visitas.
+    Lo acumulado cuenta desde el día de la última recogida (o el alta) hasta ayer:
+    lo que se deposita el mismo día de la visita queda para el intervalo siguiente.
     """
-    hist = datos.historico[datos.historico["fecha"] < fecha]
-    con_peso = hist.dropna(subset=["kg_recogidos"])
-    con_peso = con_peso.assign(tasa=con_peso["kg_recogidos"] / con_peso["dias_desde_ultima"])
+    modelo = llenado.ajustar(datos, fecha - pd.Timedelta(days=1))
+    ultima = modelo.contenedores.loc[cont.index, "ultima_recogida"]
+    siguiente = fecha + pd.to_timedelta(h, unit="D")
+    hoy = modelo.acumulado(cont.index, ultima, fecha)
+    sig = modelo.acumulado(cont.index, ultima, siguiente)
 
-    g = con_peso.groupby("id")
-    propio = pd.DataFrame(
-        {
-            "n": g.size(),
-            "ritmo": g["kg_recogidos"].sum() / g["dias_desde_ultima"].sum(),
-            "sigma": g["tasa"].std(),
-        }
-    ).reindex(cont.index)
-    n = propio["n"].fillna(0)
-
-    tipo = cont["tipo"]
-    ritmo_grupo = propio["ritmo"].groupby(tipo).transform("mean")
-    sigma_grupo = tipo.map(con_peso.groupby("tipo")["tasa"].std())
-
-    ultima = hist.groupby("id")["fecha"].max().reindex(cont.index).fillna(cont["fecha_alta"])
-    dias = (fecha - ultima).dt.days
-
+    cap = cont["capacidad_kg"]
     est = pd.DataFrame(index=cont.index)
-    est["ritmo"] = propio["ritmo"].where(n >= MIN_VISITAS_RITMO, ritmo_grupo)
-    est["sigma_ritmo"] = propio["sigma"].where(n >= MIN_VISITAS_SIGMA, sigma_grupo)
-    est["latente_hoy"] = est["ritmo"] * dias
-    # El error del ritmo se arrastra todos los días: no se promedia, se acumula.
-    est["sigma_hoy"] = est["sigma_ritmo"] * dias
-    est["sigma_siguiente"] = est["sigma_ritmo"] * (dias + h)
-    est["fuente"] = "histórico"
+    # Recién vaciado (cero días): no hay nada dentro todavía.
+    est["kg_hoy"] = llenado.media_recortada(hoy["m"], hoy["s"], cap).fillna(0.0)
+    est["sigma_hoy"] = llenado.desviacion(hoy["m"], hoy["s"]).fillna(0.0)
+    est["kg_siguiente"] = llenado.media(sig["m"], sig["s"])
+    est["sigma_siguiente"] = llenado.desviacion(sig["m"], sig["s"])
+    est["p_desborde"] = llenado.p_supera(sig["m"], sig["s"], cap)
+    est["ritmo"] = (est["kg_siguiente"] - llenado.media(hoy["m"], hoy["s"]).fillna(0.0)) / h
+    est["fuente"] = "modelo de llenado"
     return est

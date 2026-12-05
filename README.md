@@ -353,21 +353,59 @@ Sin `make`, los pasos equivalentes son crear un entorno virtual, instalar con `p
 |---|---|
 | `src/madre_coraje/config.py` | Todos los parámetros del enunciado. El análisis de sensibilidad se hace moviéndolos aquí. |
 | `src/madre_coraje/datos.py` | Carga y valida los cuatro ficheros sin modificarlos. |
-| `src/madre_coraje/estimacion.py` | Estado de cada contenedor (kg, ritmo e incertidumbre). Misma tabla para los dos escenarios. |
+| `src/madre_coraje/estimacion.py` | Estado de cada contenedor (kg, ritmo, incertidumbre y riesgo de desborde). Misma tabla para los dos escenarios. |
+| `src/madre_coraje/llenado.py` | Modelo de llenado del escenario 2, ajustado solo con el histórico. |
+| `src/madre_coraje/validacion.py` | Validación temporal del modelo y contraste con los sensores. |
 | `src/madre_coraje/seleccion.py` | Regla que decide qué se recoge hoy. |
 | `src/madre_coraje/rutas.py` | Construcción de rutas, cálculo de horarios y comprobación de restricciones. |
 | `src/madre_coraje/planificador.py` | Une las piezas: plan del día, indicadores y hoja de ruta. |
 | `src/madre_coraje/diagnostico.py` | Indicadores de las rutas fijas (pregunta 1). |
-| `app/streamlit_app.py` | Front: mapa, indicadores, hoja de ruta descargable y diagnóstico. |
-| `tests/` | Pruebas de datos, restricciones y arranque del front. |
+| `app/streamlit_app.py` | Front: mapa, indicadores, hoja de ruta descargable, modelo y diagnóstico. |
+| `tests/` | Pruebas de datos, restricciones, modelo de llenado y arranque del front. |
 
-Los dos escenarios comparten el mismo motor. Solo cambia la información de la que parte `estimacion.py`: lecturas de sensores en el escenario 1 y el histórico de recogidas en el escenario 2.
+Los dos escenarios comparten el mismo motor. Solo cambia la información de la que parte `estimacion.py`: lecturas de sensores en el escenario 1 y el modelo de llenado en el escenario 2.
 
-## 12. Estado actual y supuestos
+## 12. Modelo de llenado (escenario 2)
 
-El repositorio contiene un **esqueleto de punta a punta**: funciona entero, pero dos piezas son provisionales y están pensadas para sustituirse sin tocar el resto.
+Lo que cae cada día en un contenedor se modela como un producto de factores:
 
-- **Estimador del escenario 2.** Es una referencia trivial (ritmo medio de toda la historia × días desde la última recogida). No modela estacionalidad ni tendencia y no corrige los datos censurados, por lo que nunca anticipa el desborde de un contenedor que se desborda siempre.
+```text
+depósito diario = ritmo del contenedor × estacionalidad del mes × tendencia anual × fin de semana
+```
+
+Una recogida observa la suma de los días transcurridos desde la anterior. Esa suma se trata como una lognormal cuya dispersión relativa baja con los días acumulados. El modelo se ajusta por máxima verosimilitud penalizada.
+
+| Trampa del histórico | Cómo se trata |
+|---|---|
+| Dato censurado | Una visita «desbordado» no aporta su peso, sino la probabilidad de que lo depositado supere la capacidad. |
+| Visitas sin peso | Aportan la probabilidad de la banda que indica el estado observado (casi vacío < 25 %, medio 25–75 %, lleno 75–100 %). |
+| Intervalos irregulares | Cada visita suma exactamente sus días, sean 14, 28 u otros. |
+| Estacionalidad | Un factor por mes para cada residuo, más una desviación por tipo de ubicación (así aparecen los colegios en verano). |
+| Tendencia | Crecimiento anual por residuo. |
+| Poca historia | El ritmo de cada contenedor parte de la media de su grupo (residuo y ubicación) y se separa de ella según acumula visitas. |
+| Incertidumbre | La predicción es una distribución: ruido de la suma más incertidumbre sobre el ritmo del contenedor. |
+
+Validación temporal, ajustando hasta el 31/08/2026 y prediciendo las 427 recogidas posteriores. La referencia es el ritmo medio de cada contenedor por los días transcurridos. La alarma salta con una probabilidad de desborde del 15 % o más.
+
+| | Modelo | Referencia |
+|---|---:|---:|
+| Error medio | 15,6 kg | 21,9 kg |
+| Sesgo | +1,9 kg | −10,4 kg |
+| Desbordes anticipados (de 91) | 89 | 72 |
+| Falsas alarmas | 62 | 21 |
+| Desbordes que esperaba | 94,6 | 38,7 |
+
+Frente a las lecturas reales del 23/11/2026, que no se usan para estimar, el modelo se equivoca de media 17,5 kg por contenedor en textil y 5,1 kg en aceite.
+
+Dos límites que el histórico impone y que el modelo declara:
+
+- **Contenedores que se desbordan siempre.** Solo se conoce una cota inferior de su ritmo. El modelo los sitúa por encima de esa cota, con la incertidumbre del grupo.
+- **Fin de semana.** Casi todos los intervalos son múltiplos de 7 días, así que su efecto apenas se puede medir. Se estima con un único parámetro común a los dos residuos.
+
+## 13. Estado actual y supuestos
+
+Todavía son provisionales dos piezas:
+
 - **Rutas.** Heurística del vecino más cercano con vuelta a la base al llenarse el vehículo. No es óptima.
 - **Regla de selección.** Se recoge un contenedor si su probabilidad de desbordarse antes de la siguiente ruta supera el 15 %. El valor es un orden de magnitud y está pendiente de justificar con costes.
 
@@ -376,8 +414,9 @@ Supuestos tomados:
 1. **Lecturas de sensores.** La lectura de las 06:00 de un día con recogida ya refleja el vaciado (así aparece en los datos). El error de una lectura se trata como una desviación típica de 4 puntos.
 2. **Ritmo con sensores.** Incremento medio diario de las últimas cuatro semanas, sin contar los días de recogida ni las lecturas saturadas (96 % o más). Del histórico solo se usan las fechas de recogida.
 3. **Lectura que no llega.** Se parte de la última disponible y se le suma el ritmo.
-4. **Carga del vehículo.** Se usan los kg estimados a las 06:00, sin añadir lo depositado hasta la hora de la visita.
-5. **Zona centro.** El vaciado debe terminar antes de las 11:00.
-6. **Coste del conductor.** Se paga por las horas de ruta, desde las 08:00 hasta el fin de la última descarga.
-7. **Desbordes esperados.** Suma de las probabilidades de desborde antes de la siguiente ruta de los contenedores que hoy no se recogen.
-8. **Diagnóstico.** Los km de las rutas fijas se reconstruyen con la misma heurística, y las visitas sin peso se rellenan con la mediana anual del contenedor.
+4. **Días de depósito.** Lo acumulado cuenta desde el día de la última recogida hasta la víspera de la visita.
+5. **Carga del vehículo.** Se usan los kg esperados a las 06:00, sin añadir lo depositado hasta la hora de la visita.
+6. **Zona centro.** El vaciado debe terminar antes de las 11:00.
+7. **Coste del conductor.** Se paga por las horas de ruta, desde las 08:00 hasta el fin de la última descarga.
+8. **Desbordes esperados.** Suma de las probabilidades de desborde antes de la siguiente ruta de los contenedores que hoy no se recogen.
+9. **Diagnóstico.** Los km de las rutas fijas se reconstruyen con la misma heurística, y las visitas sin peso se rellenan con la mediana anual del contenedor.
