@@ -359,11 +359,13 @@ Sin `make`, los pasos equivalentes son crear un entorno virtual, instalar con `p
 | `src/madre_coraje/seleccion.py` | Regla que decide qué es obligatorio recoger hoy y qué es opcional. |
 | `src/madre_coraje/rutas.py` | Modelo exacto de rutas, heurística, cálculo de horarios y comprobación de restricciones. |
 | `src/madre_coraje/planificador.py` | Une las piezas: plan del día, indicadores y hoja de ruta. |
+| `src/madre_coraje/simulacion.py` | Gemelo digital de la red, simulación de un año con cada política y valor del sensor por contenedor. |
+| `data/processed/simulacion_anual.json` | Resultados guardados de esa simulación. Se regeneran con `make simular`. |
 | `src/madre_coraje/diagnostico.py` | Indicadores de las rutas fijas (pregunta 1). |
-| `app/streamlit_app.py` | Front: mapa, indicadores, hoja de ruta descargable, modelo y diagnóstico. |
-| `tests/` | Pruebas de datos, restricciones, modelo de llenado, optimizador de rutas y arranque del front. |
+| `app/streamlit_app.py` | Front: mapa, indicadores, hoja de ruta descargable, modelo, sensores y diagnóstico. |
+| `tests/` | Pruebas de datos, restricciones, modelo de llenado, optimizador de rutas, simulación y arranque del front. |
 
-Los dos escenarios comparten el mismo motor. Solo cambia la información de la que parte `estimacion.py`: lecturas de sensores en el escenario 1 y el modelo de llenado en el escenario 2.
+Los dos escenarios comparten el mismo motor. Solo cambia la información de la que parte `estimacion.py`. En el escenario 2 todo sale del modelo de llenado. En el escenario 1 el sensor dice cuánto hay y a qué ritmo ha crecido, y el modelo de llenado aporta la forma de la proyección: qué días vienen y cuánto varía lo que se deposita de un día a otro.
 
 ## 12. Modelo de llenado (escenario 2)
 
@@ -411,7 +413,7 @@ La regla es la misma en los dos escenarios; solo cambia de dónde sale la probab
 - **Obligatorio.** Probabilidad de desborde del 10 % o más. Es el nivel de servicio: se recoge hoy salvo que no quepa en la jornada, y entonces se aplaza lo menos urgente.
 - **De paso.** Por debajo del 10 %, se recoge solo si desviarse a por él cuesta menos que su desborde esperado (probabilidad × coste de un desborde). Lo decide el optimizador junto con la ruta.
 
-El 10 % sale de los costes. Compensa adelantar una visita cuando `probabilidad × coste del desborde > coste de una parada más`. En las rutas del 23/11/2026 una parada más cuesta de media 3,22 € en textil y 1,96 € en aceite, frente a 30 € y 20 € del desborde: el punto de equilibrio es el 11 % y el 10 %. Además, es el umbral de menor coste total en la validación del modelo (en aceite el mínimo está en el 20 %, con diferencias de pocos euros), y el coste apenas cambia entre el 10 % y el 20 %.
+El 10 % sale de los costes. Compensa adelantar una visita cuando `probabilidad × coste del desborde > coste de una parada más`. En las rutas del 23/11/2026 una parada más cuesta de media 2,76 € en textil y 1,96 € en aceite, frente a 30 € y 20 € del desborde: el punto de equilibrio es el 9 % y el 10 %. Además, es el umbral de menor coste total en la validación del modelo (en aceite el mínimo está en el 20 %, con diferencias de pocos euros), y el coste apenas cambia entre el 10 % y el 20 %.
 
 ### Modelo matemático
 
@@ -448,22 +450,79 @@ La **heurística** (construcción voraz y mejora local) queda como respaldo: se 
 
 | Plan | Contenedores | Viajes | Kg | Km | Hora de fin | Coste de ruta | Desbordes esperados |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Escenario 1 · textil | 9 | 2 | 1.876 | 30,6 | 10:47 | 71,46 € | 0,01 |
-| Escenario 1 · aceite | 4 | 1 | 398 | 21,3 | 09:22 | 34,30 € | 0,02 |
+| Escenario 1 · textil | 10 | 2 | 2.021 | 32,6 | 10:58 | 76,08 € | 0,19 |
+| Escenario 1 · aceite | 4 | 1 | 398 | 21,3 | 09:22 | 34,30 € | 0,10 |
 | Escenario 2 · textil | 14 (1 de paso) | 2 | 2.307 | 32,2 | 11:21 | 84,00 € | 0,40 |
 | Escenario 2 · aceite | 6 (2 de paso) | 1 | 559 | 21,4 | 09:30 | 37,16 € | 0,05 |
 
-Las cuatro son óptimas demostradas. Frente al vecino más cercano, la ruta de textil con sensores baja de 38,5 a 30,6 km y de 81,35 € a 71,46 €.
+Las cuatro son óptimas demostradas. Frente al vecino más cercano, la ruta de textil sin sensores baja de 40,4 a 32,2 km y de 92,25 € a 84,00 €.
 
-## 14. Supuestos
+## 14. Sensores sí o no
+
+### Cómo se compara
+
+Comparar un solo día no basta: hay que ver qué pasa cuando cada política decide durante un año. Para eso se usa un **gemelo digital** de la red, que genera lo que se deposita cada día en cada contenedor con la estacionalidad, la tendencia y el fin de semana del modelo de llenado, y con el ritmo de cada contenedor que resulta de fundir el histórico y los sensores, cada fuente pesada por su precisión. Usar los sensores aquí no rompe la regla del escenario 2: el gemelo es el árbitro, no el algoritmo.
+
+El gemelo se contrasta repitiendo en él las visitas reales del histórico, en las mismas fechas y a los mismos contenedores:
+
+| 2025 | Visitas desbordadas | Visitas casi vacías | Kg por visita |
+|---|---:|---:|---:|
+| Textil, real | 19,6 % | 6,7 % | 137,6 |
+| Textil, gemelo | 17,8 % | 6,0 % | 135,9 |
+| Aceite, real | 17,8 % | 4,2 % | 79,9 |
+| Aceite, gemelo | 17,8 % | 3,9 % | 79,8 |
+
+Después se simulan 52 semanas desde el 23/11/2026 con cada política. Todas se enfrentan a los mismos depósitos y usan la misma regla y las mismas rutas heurísticas; solo cambia la información con la que deciden. Sin sensores, el modelo de llenado se reajusta cada cuatro semanas con las recogidas que la propia política genera. Las cifras son la media de ocho repeticiones.
+
+### Un año con cada política
+
+| | Rutas fijas | Dinámico sin sensores | Dinámico con 90 sensores | Híbrido (3 sensores) |
+|---|---:|---:|---:|---:|
+| Visitas a contenedores | 1.950 | 2.177 | 1.768 | 2.125 |
+| Km recorridos | 5.693 | 6.472 | 6.123 | 6.435 |
+| Desbordes | 388 | 79 | 71 | 82 |
+| Kg recogidos | 253.324 | 281.472 | 281.238 | 281.507 |
+| Kg perdidos por desborde | 29.784 | 1.485 | 917 | 1.515 |
+| Coste de las rutas | 12.903 € | 14.542 € | 13.155 € | 14.385 € |
+| Coste de los desbordes | 10.849 € | 2.290 € | 2.045 € | 2.389 € |
+| Coste de los sensores | 0 € | 0 € | 4.901 € | 163 € |
+| **Coste total** | **23.752 €** | **16.832 €** | **20.101 €** | **16.937 €** |
+
+### Respuesta
+
+- **El salto está en el calendario dinámico, no en los sensores.** Pasar de rutas fijas a decidir con el modelo de llenado ahorra 6.920 € al año (un 29 %), evita 308 desbordes y recupera 28.148 kg más: 24.825 kg de ropa y 3.322 kg de aceite, que son unos 3,6 millones de litros de agua sin contaminar.
+- **Sensorizar los 90 contenedores no compensa.** Los sensores ahorran 1.632 € al año de operación (410 visitas y 8 desbordes menos) y cuestan 4.901 €.
+- **Sensorizar una parte tampoco compensa hoy.** De media un sensor ahorra 26 € al año en un contenedor de textil y 2 € en uno de aceite, frente a los 54,60 € que cuesta. Solo tres contenedores rozan ese umbral (TEX-028, TEX-023 y TEX-046), y al simular el híbrido con ellos el ahorro no se confirma.
+- **Si se hiciera un piloto**, el criterio sería el ahorro que deja el sensor en cada contenedor. Los primeros son de dos clases: los muy rápidos, que el modelo visita de más por prudencia (TEX-028 pasa de 95 a 62 visitas al año), y aquellos donde el modelo se equivoca y se desbordan (TEX-023 pasa de 2,6 a 0,6 desbordes).
+
+### Sensibilidad
+
+El parámetro que decide es el coste anual del sensor. La decisión cambia en estos valores:
+
+| Coste anual por sensor | Qué compensa |
+|---|---|
+| 54,60 € (hoy: 165 € de instalación y 1,80 € al mes) | 3 contenedores, con un beneficio de 37 € que no se confirma al simularlo |
+| 45 € | 8 contenedores |
+| 33 € | 18 contenedores |
+| 21,60 € (solo la cuota, instalación gratis) | 35 contenedores; los 90 siguen sin compensar |
+| 18,19 € o menos | Los 90 contenedores |
+
+Con la cuota actual de 1,80 € al mes, sensorizar los 90 no compensa ni con la instalación gratis. Dicho de otro modo, los sensores se pagan evitando visitas: compensarían en los 90 si una visita más costara unos 11 €, y en esta red cuesta 3,36 €. Eso apunta a redes más dispersas que la de Jerez. El front permite mover el precio y ver el resultado al momento.
+
+El valor por contenedor tiene ruido de simulación (unos 6 € de error típico) y la curva suma ahorros individuales, así que es una aproximación.
+
+## 15. Supuestos
 
 1. **Lecturas de sensores.** La lectura de las 06:00 de un día con recogida ya refleja el vaciado (así aparece en los datos). El error de una lectura se trata como una desviación típica de 4 puntos.
 2. **Ritmo con sensores.** Incremento medio diario de las últimas cuatro semanas, sin contar los días de recogida ni las lecturas saturadas (96 % o más). Del histórico solo se usan las fechas de recogida.
-3. **Lectura que no llega.** Se parte de la última disponible y se le suma el ritmo.
-4. **Días de depósito.** Lo acumulado cuenta desde el día de la última recogida hasta la víspera de la visita.
-5. **Carga del vehículo.** Se usan los kg esperados a las 06:00, sin añadir lo depositado hasta la hora de la visita.
-6. **Zona centro.** El vaciado debe terminar antes de las 11:00.
-7. **Coste del conductor.** Se paga por las horas de ruta, desde las 08:00 hasta el fin de la última descarga.
-8. **Desbordes esperados.** Suma de las probabilidades de desborde antes de la siguiente ruta de los contenedores que hoy no se recogen.
-9. **Prioridad.** Si no cabe todo lo obligatorio, se admite de más a menos urgente mientras exista una ruta válida. La comprobación es prudente: usa la construcción voraz.
-10. **Diagnóstico.** Los km de las rutas fijas se reconstruyen con el vecino más cercano, y las visitas sin peso se rellenan con la mediana anual del contenedor.
+3. **Proyección con sensores.** Lo que caerá hasta la siguiente ruta sigue la misma distribución asimétrica que en el modelo de llenado, con su efecto de fin de semana y su variabilidad diaria.
+4. **Lectura que no llega.** Se parte de la última disponible y se le suma el ritmo.
+5. **Días de depósito.** Lo acumulado cuenta desde el día de la última recogida hasta la víspera de la visita.
+6. **Carga del vehículo.** Se usan los kg esperados a las 06:00, sin añadir lo depositado hasta la hora de la visita.
+7. **Zona centro.** El vaciado debe terminar antes de las 11:00.
+8. **Coste del conductor.** Se paga por las horas de ruta, desde las 08:00 hasta el fin de la última descarga.
+9. **Desbordes esperados.** Suma de las probabilidades de desborde antes de la siguiente ruta de los contenedores que hoy no se recogen.
+10. **Prioridad.** Si no cabe todo lo obligatorio, se admite de más a menos urgente mientras exista una ruta válida. La comprobación es prudente: usa la construcción voraz.
+11. **Diagnóstico.** Los km de las rutas fijas se reconstruyen con el vecino más cercano, y las visitas sin peso se rellenan con la mediana anual del contenedor.
+12. **Simulación.** Un desborde se cuenta una vez por ciclo, cuando el contenedor llega a su capacidad antes de ser recogido. Las rutas fijas siguen su calendario sin festivos ni cancelaciones. Si la carga real no cabe en el vehículo, el conductor vuelve a la base antes de la parada que lo desborda. El coste de los sensores incluye la instalación repartida en sus cinco años de vida.
+13. **Agua.** Los kg de aceite se pasan a litros con una densidad de 0,92 kg por litro; un litro vertido contamina unos 1.000 litros de agua.

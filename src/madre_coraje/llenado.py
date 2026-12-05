@@ -129,22 +129,29 @@ class ModeloLlenado:
         Con cero días no hay nada depositado y m, s quedan en NaN.
         """
         ids = pd.Index(ids)
-        desde = pd.Series(desde, index=ids) if not isinstance(desde, pd.Series) else desde
-        hasta = pd.Series(hasta, index=ids) if not isinstance(hasta, pd.Series) else hasta
-        c = self.contenedores
-        filas = []
-        for cid, a, b in zip(ids, desde.to_numpy(), hasta.to_numpy()):
-            dias = int((b - a) / np.timedelta64(1, "D"))
-            if dias <= 0:
-                filas.append((0, np.nan, np.nan))
-                continue
-            fechas = pd.date_range(a, periods=dias, freq="D")
-            exposicion = self.factor_diario(int(c.at[cid, "grupo"]), fechas).sum()
-            cv2 = self.c[self.tipos.index(c.at[cid, "tipo"])] ** 2 / dias
-            s2 = np.log1p(cv2)
-            m = c.at[cid, "alpha"] + np.log(exposicion) - s2 / 2
-            filas.append((dias, m, np.sqrt(s2 + c.at[cid, "var_alpha"])))
-        return pd.DataFrame(filas, index=ids, columns=["dias", "m", "s"])
+        desde = np.broadcast_to(np.asarray(desde, dtype="datetime64[D]"), len(ids))
+        hasta = np.broadcast_to(np.asarray(hasta, dtype="datetime64[D]"), len(ids))
+        dias = (hasta - desde).astype(int)
+        c = self.contenedores.loc[ids]
+        grupo = c["grupo"].to_numpy()
+
+        # Un solo calendario para todas las filas: la exposición de cada una es una resta de acumulados.
+        origen = desde.min()
+        fechas = pd.date_range(origen, periods=max(int((hasta.max() - origen).astype(int)), 1), freq="D")
+        acumulado = {g: np.r_[0.0, np.cumsum(self.factor_diario(int(g), fechas))] for g in np.unique(grupo)}
+        ini, fin = (desde - origen).astype(int), np.maximum((hasta - origen).astype(int), 0)
+        exposicion = np.array([acumulado[g][j] - acumulado[g][i] for g, i, j in zip(grupo, ini, fin)])
+
+        cv = self.c[c["tipo"].map(self.tipos.index).to_numpy()]
+        hay = dias > 0
+        with np.errstate(divide="ignore", invalid="ignore"):
+            s2 = np.log1p(cv**2 / dias)
+            m = c["alpha"].to_numpy() + np.log(exposicion) - s2 / 2
+            s = np.sqrt(s2 + c["var_alpha"].to_numpy())
+        return pd.DataFrame(
+            {"dias": np.where(hay, dias, 0), "m": np.where(hay, m, np.nan), "s": np.where(hay, s, np.nan)},
+            index=ids,
+        )
 
     def resumen(self) -> dict[str, pd.DataFrame]:
         """Lo que el modelo ha aprendido, en multiplicadores legibles.

@@ -17,6 +17,14 @@ from madre_coraje.diagnostico import diagnostico, estados_por_contenedor
 from madre_coraje.llenado import ModeloLlenado, ajustar
 from madre_coraje.planificador import APLAZADO, RECOGER, PlanDia, planificar_dia
 from madre_coraje.rutas import coste_medio_parada, hora, violaciones
+from madre_coraje.simulacion import (
+    CON_SENSORES,
+    FIJAS,
+    HIBRIDO,
+    SIN_SENSORES,
+    cargar_guardado,
+    curva_de_sensores,
+)
 from madre_coraje.validacion import (
     CORTE,
     MODELO,
@@ -88,6 +96,12 @@ def validacion():
 def modelo_del_plan() -> ModeloLlenado:
     """El modelo con el que se planifica: ajustado con todo lo anterior al día del plan."""
     return ajustar(datos(), FECHA_PLAN - pd.Timedelta(days=1))
+
+
+@st.cache_resource
+def simulacion_anual():
+    """Resultados guardados de la simulación anual (None si no están calculados)."""
+    return cargar_guardado()
 
 
 @st.cache_resource
@@ -610,6 +624,175 @@ def pestana_modelo(tipo: str) -> None:
 
 
 # ----------------------------------------------------------------------------
+# Sensores sí o no (un año simulado)
+# ----------------------------------------------------------------------------
+
+FILAS_ANUAL = [
+    ("Visitas a contenedores", "visitas", 0, ""),
+    ("Km recorridos", "km", 0, ""),
+    ("Desbordes", "desbordes", 0, ""),
+    ("Kg recogidos", "kg_recogidos", 0, ""),
+    ("Kg perdidos por desborde", "kg_perdidos", 0, ""),
+    ("Coste de las rutas", "coste_ruta", 0, " €"),
+    ("Coste de los desbordes", "coste_desbordes", 0, " €"),
+    ("Sensores instalados", "sensores", 0, ""),
+    ("Coste de los sensores", "coste_sensores", 0, " €"),
+    ("Coste total", "coste_total", 0, " €"),
+]
+COLUMNAS_ANUAL = {
+    FIJAS: "Rutas fijas",
+    SIN_SENSORES: "Dinámico sin sensores",
+    CON_SENSORES: "Dinámico con 90 sensores",
+    HIBRIDO: "Híbrido",
+}
+KG_POR_LITRO_ACEITE = 0.92  # densidad aproximada del aceite de cocina usado
+LITROS_AGUA_POR_LITRO_ACEITE = 1000  # enunciado: un litro vertido contamina unos 1.000 de agua
+
+
+def pestana_sensores() -> None:
+    exp = simulacion_anual()
+    if exp is None:
+        st.info(
+            "La simulación anual no está calculada para estos parámetros. Lanza `make simular` "
+            "(tarda unos minutos) y recarga la página."
+        )
+        return
+
+    total = exp.resumen.xs("TOTAL", level="tipo")
+    operacion = total["coste_ruta"] + total["coste_desbordes"]
+    ahorro = operacion[SIN_SENSORES] - operacion[CON_SENSORES]
+    coste_sensores = total.at[CON_SENSORES, "coste_sensores"]
+    veredicto = "no compensa" if coste_sensores > ahorro else "compensa"
+    st.subheader(
+        f"Sensorizar los 90 contenedores {veredicto}: ahorra {num(ahorro)} € al año y cuesta "
+        f"{num(coste_sensores)} €"
+    )
+    st.caption(
+        f"Un año simulado ({exp.dias} días desde el {FECHA_PLAN:%d/%m/%Y}), media de "
+        f"{len(exp.semillas)} repeticiones. Todas las políticas se enfrentan a los mismos "
+        "depósitos, generados por un gemelo de la red, y usan la misma regla y las mismas rutas "
+        "heurísticas; solo cambia la información con la que deciden."
+    )
+    n_hibrido = int(total.at[HIBRIDO, "sensores"])
+    columnas = {**COLUMNAS_ANUAL, HIBRIDO: f"Híbrido ({n_hibrido} sensores)"}
+    st.table(
+        pd.DataFrame(
+            {
+                titulo: [num(total.at[politica, c], dec) + suf for _, c, dec, suf in FILAS_ANUAL]
+                for politica, titulo in columnas.items()
+            },
+            index=[etq for etq, *_ in FILAS_ANUAL],
+        )
+    )
+
+    # --- En unidades de misión ----------------------------------------------
+    r = exp.resumen
+    extra = {t: r.at[(SIN_SENSORES, t), "kg_recogidos"] - r.at[(FIJAS, t), "kg_recogidos"] for t in ("TEX", "ACE")}
+    agua = extra["ACE"] / KG_POR_LITRO_ACEITE * LITROS_AGUA_POR_LITRO_ACEITE
+    st.markdown("**Lo que gana la misión al pasar de rutas fijas al calendario dinámico, sin sensores**")
+    c = st.columns(4)
+    c[0].metric("Ahorro al año", f"{num(total.at[FIJAS, 'coste_total'] - total.at[SIN_SENSORES, 'coste_total'])} €")
+    c[1].metric("Desbordes evitados", num(total.at[FIJAS, "desbordes"] - total.at[SIN_SENSORES, "desbordes"]))
+    c[2].metric("Ropa recuperada de más", f"{num(extra['TEX'])} kg")
+    c[3].metric(
+        "Agua que no se contamina",
+        f"{num(agua / 1e6, 1)} M de litros",
+        help=f"{num(extra['ACE'])} kg de aceite recuperados de más; un litro vertido contamina unos 1.000 de agua.",
+    )
+
+    # --- Sensibilidad en vivo ------------------------------------------------
+    st.subheader("¿A qué precio compensaría el sensor?")
+    c1, c2 = st.columns(2)
+    instalacion = c1.slider("Instalación (€ por sensor)", 0, 300, int(PARAMS.sensor_instalacion), step=5)
+    cuota = c2.slider("Cuota mensual (€ por sensor)", 0.0, 3.0, float(PARAMS.sensor_cuota_mensual), step=0.1)
+    anual = instalacion / PARAMS.sensor_vida_anios + 12 * cuota
+    curva = curva_de_sensores(exp, anual)
+    mejor = int(curva["beneficio_neto"].idxmax())
+    valores = exp.por_contenedor["valor_sensor"]
+
+    c = st.columns(4)
+    c[0].metric("Coste anual por sensor", f"{num(anual, 2)} €")
+    c[1].metric("Contenedores donde compensa", num(mejor))
+    c[2].metric("Beneficio neto de sensorizarlos", f"{num(curva.at[mejor, 'beneficio_neto'])} €")
+    c[3].metric("Beneficio neto con los 90", f"{num(curva.at[len(valores), 'beneficio_neto'])} €")
+
+    datos_curva = curva.reset_index()
+    base = alt.Chart(datos_curva).encode(
+        x=alt.X("sensores:Q", title="Sensores instalados, empezando por donde más ahorran"),
+        y=alt.Y("beneficio_neto:Q", title="Beneficio neto al año (€)"),
+        tooltip=[
+            alt.Tooltip("sensores:Q", title="Sensores"),
+            alt.Tooltip("id:N", title="Último contenedor añadido"),
+            alt.Tooltip("ahorro:Q", title="Ahorro (€)", format=",.0f"),
+            alt.Tooltip("coste_sensores:Q", title="Coste de sensores (€)", format=",.0f"),
+            alt.Tooltip("beneficio_neto:Q", title="Beneficio neto (€)", format=",.0f"),
+        ],
+    )
+    cero = alt.Chart(pd.DataFrame({"y": [0.0]})).mark_rule(color=GRIS, strokeWidth=1).encode(y="y:Q")
+    optimo = base.transform_filter(alt.datum.sensores == mejor).mark_point(size=110, filled=True, opacity=1, color=NARANJA)
+    st.altair_chart(
+        (cero + base.mark_line(strokeWidth=2, color=AZUL) + optimo).properties(height=280), use_container_width=True
+    )
+    st.caption(
+        f"El punto naranja marca el máximo. Sensorizar los 90 compensaría con un coste por sensor de "
+        f"{num(valores.mean() * 365 / exp.dias, 2)} € al año o menos, que es lo que ahorra de media; "
+        f"donde más vale, el sensor ahorra {num(valores.max() * 365 / exp.dias, 2)} € al año. "
+        f"Hoy cuesta {num(PARAMS.coste_anual_sensor, 2)} €. La curva suma ahorros individuales: es una "
+        "aproximación."
+    )
+
+    st.markdown("**Dónde vale más un sensor**")
+    mas = exp.por_contenedor.sort_values("valor_sensor", ascending=False).head(10).reset_index()
+    st.dataframe(
+        mas[["id", "barrio", "ubicacion", "visitas_sin", "visitas_con", "desbordes_sin", "desbordes_con", "valor_sensor"]],
+        hide_index=True,
+        column_config={
+            "id": "Contenedor",
+            "barrio": "Barrio",
+            "ubicacion": "Ubicación",
+            "visitas_sin": st.column_config.NumberColumn("Visitas sin sensor", format="%.0f"),
+            "visitas_con": st.column_config.NumberColumn("Visitas con sensor", format="%.0f"),
+            "desbordes_sin": st.column_config.NumberColumn("Desbordes sin sensor", format="%.1f"),
+            "desbordes_con": st.column_config.NumberColumn("Desbordes con sensor", format="%.1f"),
+            "valor_sensor": st.column_config.NumberColumn("Ahorro del sensor al año", format="%.0f €"),
+        },
+    )
+    por_tipo = exp.por_contenedor.groupby("tipo")["valor_sensor"].mean()
+    st.caption(
+        f"De media, un sensor ahorra {num(por_tipo['TEX'])} € al año en un contenedor de textil y "
+        f"{num(por_tipo['ACE'])} € en uno de aceite. Casi todo el ahorro son visitas que se evitan, "
+        f"a {num(exp.coste_visita['TEX'], 2)} € la visita de textil."
+    )
+
+    with st.expander("¿Se parece el gemelo a la realidad?"):
+        st.caption(
+            "Se repiten en el gemelo las visitas reales del histórico, en las mismas fechas y a los "
+            "mismos contenedores, y se compara lo que se encuentra."
+        )
+        g = exp.gemelo.reset_index()
+        g["tipo"] = g["tipo"].map(lambda t: PARAMS.residuos[t].nombre)
+        st.dataframe(
+            g,
+            hide_index=True,
+            column_config={
+                "anio": st.column_config.NumberColumn("Año", format="%d"),
+                "tipo": "Residuo",
+                "visitas": "Visitas",
+                "pct_desbordado_real": st.column_config.NumberColumn("Desbordadas (real)", format="%.1f %%"),
+                "pct_desbordado_gemelo": st.column_config.NumberColumn("Desbordadas (gemelo)", format="%.1f %%"),
+                "pct_casi_vacio_real": st.column_config.NumberColumn("Casi vacías (real)", format="%.1f %%"),
+                "pct_casi_vacio_gemelo": st.column_config.NumberColumn("Casi vacías (gemelo)", format="%.1f %%"),
+                "kg_por_visita_real": st.column_config.NumberColumn("Kg por visita (real)", format="%.0f"),
+                "kg_por_visita_gemelo": st.column_config.NumberColumn("Kg por visita (gemelo)", format="%.0f"),
+            },
+            column_order=[
+                "anio", "tipo", "visitas", "pct_desbordado_real", "pct_desbordado_gemelo",
+                "pct_casi_vacio_real", "pct_casi_vacio_gemelo", "kg_por_visita_real", "kg_por_visita_gemelo",
+            ],
+        )
+
+
+# ----------------------------------------------------------------------------
 # Página
 # ----------------------------------------------------------------------------
 
@@ -626,12 +809,14 @@ tipo = c2.radio(
     "Residuo", list(PARAMS.residuos), format_func=lambda t: PARAMS.residuos[t].nombre, horizontal=True
 )
 
-plan_tab, modelo_tab, diag_tab = st.tabs(
-    ["Plan del día", "Modelo de llenado", "Diagnóstico de las rutas fijas"]
+plan_tab, modelo_tab, sensores_tab, diag_tab = st.tabs(
+    ["Plan del día", "Modelo de llenado", "Sensores sí o no", "Diagnóstico de las rutas fijas"]
 )
 with plan_tab:
     pestana_plan(d, escenario, tipo)
 with modelo_tab:
     pestana_modelo(tipo)
+with sensores_tab:
+    pestana_sensores()
 with diag_tab:
     pestana_diagnostico(d, tipo)
