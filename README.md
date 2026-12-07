@@ -8,6 +8,8 @@ Solución del caso Madre Coraje del módulo «Rutas de recogida y logística inv
 
 **Autores:** Judith M.ª Salas García y Álvaro Santamaría.
 
+**Demo en línea:** [simmadrecorajerouteoptimization-web-eight.vercel.app](https://simmadrecorajerouteoptimization-web-eight.vercel.app). Es el front de este repositorio, publicado sin cambios; para verlo no hay que instalar nada.
+
 **Conclusión.** El sensor más barato ya está en el camión: es su báscula.
 
 - Decidir cada día qué se recoge con un modelo de llenado, en lugar de seguir rutas fijas, ahorra 6.920 € al año (un 29 %), evita 309 desbordes y recupera 28 toneladas más.
@@ -42,6 +44,8 @@ La primera vez crea el entorno virtual `.venv` e instala las dependencias. Despu
 | Conexión a internet | La primera vez, para instalar las dependencias; después, solo para el fondo del mapa. |
 
 El front es una página estática, [`web/index.html`](web/index.html), y los datos que pinta ya están en el repositorio: también se puede abrir con doble clic, sin ejecutar nada.
+
+La misma página está publicada en <https://simmadrecorajerouteoptimization-web-eight.vercel.app>, con la [vista de la delegada](https://simmadrecorajerouteoptimization-web-eight.vercel.app/?vista=delegada) y la [vista del conductor](https://simmadrecorajerouteoptimization-web-eight.vercel.app/?vista=conductor). Se vuelve a publicar sola con cada cambio en la rama `main`.
 
 Otros comandos:
 
