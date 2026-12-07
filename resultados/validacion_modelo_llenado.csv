@@ -1,0 +1,7 @@
+metodo,tipo,visitas,visitas_con_peso,error_medio_kg,sesgo_kg,desbordes_reales,anticipados,no_anticipados,falsas_alarmas,desbordes_esperados
+modelo,ACE,90,87,5.583,0.345,10,10,0,7,10.314
+modelo,TEX,337,323,18.331,2.315,81,81,0,67,84.282
+modelo,TOTAL,427,410,15.626,1.897,91,91,0,74,94.596
+referencia,ACE,90,87,8.756,4.824,10,10,0,14,6.888
+referencia,TEX,337,323,25.409,-14.449,81,63,18,8,31.778
+referencia,TOTAL,427,410,21.875,-10.359,91,73,18,22,38.666

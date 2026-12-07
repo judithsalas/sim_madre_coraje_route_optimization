@@ -1,0 +1,15 @@
+orden,viaje,contenedor,barrio,ubicacion,hora_llegada,kg_esperados,nivel_pct,motivo,accion
+1,1,TEX-046,Zona Norte,parroquia,08:11,138,63,riesgo alto,recoger
+2,1,TEX-005,Centro,punto limpio,08:25,126,57,riesgo alto,recoger
+3,1,TEX-011,Santiago,calle,08:32,115,52,riesgo alto,recoger
+4,1,TEX-001,Centro,calle,08:41,108,49,riesgo alto,recoger
+5,1,TEX-007,San Miguel,punto limpio,08:48,211,96,riesgo alto,recoger
+6,1,TEX-008,San Miguel,supermercado,08:55,192,87,riesgo alto,recoger
+7,1,TEX-020,La Plata,calle,09:05,163,74,riesgo alto,recoger
+8,1,TEX-025,Picadueñas,punto limpio,09:13,138,63,de paso,recoger
+9,1,TEX-028,Picadueñas,supermercado,09:21,207,94,riesgo alto,recoger
+10,2,TEX-060,Guadalcacín,parroquia,10:07,170,77,riesgo alto,recoger
+11,2,TEX-059,Guadalcacín,calle,10:15,191,87,riesgo alto,recoger
+12,2,TEX-040,La Granja,calle,10:30,187,85,riesgo alto,recoger
+13,2,TEX-044,La Granja,supermercado,10:37,210,95,riesgo alto,recoger
+14,2,TEX-042,La Granja,punto limpio,10:45,149,68,riesgo alto,recoger

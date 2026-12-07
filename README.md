@@ -1,384 +1,205 @@
-# Madre Coraje | Route Optimization
+# Madre Coraje · Rutas de recogida en Jerez
 
 ![Course](https://img.shields.io/badge/course-SIM-blue)
 ![Year](https://img.shields.io/badge/year-2026-lightgrey)
 ![Data](https://img.shields.io/badge/data-synthetic-orange)
 
-Proyecto académico de optimización de rutas de recogida y logística inversa aplicado al caso de la Fundación Madre Coraje.
+Solución del caso Madre Coraje del módulo «Rutas de recogida y logística inversa» (4º de Matemáticas, UAX). Rediseña la recogida de 60 contenedores de textil y 30 de aceite de cocina usado en Jerez de la Frontera, con los contenedores sensorizados y sin sensores.
 
-## 1. Contexto
+**Autores:** Judith M.ª Salas García y Álvaro Santamaría.
 
-Madre Coraje es una organización sin ánimo de lucro que desarrolla proyectos de cooperación internacional, acción social y educación. Una parte importante de sus recursos procede de la recogida, reutilización y reciclaje de materiales como ropa y aceite de cocina usado.
+**Conclusión.** El sensor más barato ya está en el camión: es su báscula.
 
-En este caso, los equipos asumirán el papel del departamento de operaciones y datos de la delegación de Jerez de la Frontera, con el objetivo de mejorar su sistema de recogida de residuos.
+- Decidir cada día qué se recoge con un modelo de llenado, en lugar de seguir rutas fijas, ahorra 6.920 € al año (un 29 %), evita 309 desbordes y recupera 28 toneladas más.
+- Las rutas del lunes 23/11/2026 son las óptimas, y está demostrado.
+- Los sensores no compensan hoy, ni en los 90 contenedores ni en una parte. Compensarían si costaran menos de 18,19 € al año por sensor; cuestan 54,60 €.
 
-Para ello, se trabajará con una red ficticia formada por:
+## Contenido
 
-- 60 contenedores de textil.
-- 30 contenedores de aceite.
-- 14 barrios.
-- Una base logística situada en Guadalcacín.
-- Un camión de recogida de textil.
-- Una furgoneta de recogida de aceite.
+1. [Ejecutar el proyecto](#1-ejecutar-el-proyecto)
+2. [Resultados](#2-resultados)
+3. [Decisiones adoptadas](#3-decisiones-adoptadas)
+4. [Cómo funciona](#4-cómo-funciona)
+5. [Estructura del repositorio](#5-estructura-del-repositorio)
+6. [Supuestos](#6-supuestos)
+7. [El caso y los datos](#7-el-caso-y-los-datos)
 
-Actualmente, la recogida se realiza mediante rutas fijas organizadas por sectores. Este sistema provoca que algunos contenedores se desborden antes de ser recogidos, mientras que otros se visitan cuando todavía están prácticamente vacíos.
+## 1. Ejecutar el proyecto
 
-Se pretende sustituir este sistema por una planificación dinámica que permita determinar qué contenedores deben recogerse, en qué momento y en qué orden.
+Un único comando, desde la carpeta del repositorio:
 
-## 2. Objetivos
+```bash
+python run.py
+```
 
-El objetivo principal del proyecto es diseñar, implementar y evaluar una solución que optimice las rutas de recogida de textil y aceite, considerando las restricciones operativas y económicas del problema.
+En macOS y Linux el intérprete puede llamarse `python3`. Donde haya `make`, `make run` hace lo mismo.
 
-Los objetivos específicos son:
+La primera vez crea el entorno virtual `.venv` e instala las dependencias. Después calcula el plan del día, guarda los resultados en [`resultados/`](resultados/) y abre el front en el navegador.
 
-- Analizar el funcionamiento del sistema actual de recogida.
-- Identificar patrones de llenado de los contenedores.
-- Diseñar un sistema de selección de contenedores.
-- Desarrollar un modelo de estimación del llenado.
-- Formular matemáticamente el problema de optimización de rutas.
-- Implementar un algoritmo de resolución.
-- Evaluar y validar los resultados obtenidos.
-- Comparar los costes de los diferentes escenarios.
-- Realizar un análisis de sensibilidad.
-- Desarrollar una interfaz que permita visualizar y utilizar la solución.
-
-## 3. Enunciado
-
-El enunciado completo del caso se encuentra en el directorio [`docs/assignment/`](docs/assignment/).
-
-> Se recomienda leer detenidamente el documento antes de comenzar el desarrollo, ya que contiene las condiciones del problema, las restricciones, los parámetros operativos y los requisitos de la entrega.
-
-## 4. Escenarios de trabajo
-
-### Escenario 1 — Contenedores con sensores
-
-Se dispone de sensores que proporcionan diariamente el porcentaje de llenado de cada contenedor.
-
-A partir de las lecturas disponibles, los equipos deberán determinar:
-
-- Qué contenedores deben recogerse.
-- Cuáles pueden esperar hasta la siguiente recogida.
-- Cómo organizar los viajes de cada vehículo.
-- En qué orden deben visitarse los contenedores.
-- Cuál es el coste de la operación.
-
-Las lecturas anteriores podrán utilizarse para estudiar el comportamiento y el ritmo de llenado de cada contenedor.
-
-### Escenario 2 — Contenedores sin sensores
-
-En este escenario no se dispone de información directa sobre el nivel de llenado de los contenedores.
-
-Los equipos deberán desarrollar un modelo que permita estimar el llenado a partir del histórico de recogidas.
-
-El modelo deberá considerar, entre otros aspectos:
-
-- Ritmos de llenado.
-- Estacionalidad.
-- Tendencias temporales.
-- Datos ausentes.
-- Datos censurados.
-- Contenedores con poco histórico.
-- Incertidumbre de las estimaciones.
-
-Las lecturas de los sensores no podrán utilizarse para construir, entrenar o ajustar el modelo de este escenario. Únicamente podrán emplearse posteriormente para comprobar la calidad de las estimaciones obtenidas.
-
-### Fecha de planificación
-
-Ambos escenarios deberán resolver la planificación correspondiente al **lunes 23 de noviembre de 2026**.
-
-| Tipo de residuo | Fecha de planificación | Siguiente oportunidad de recogida |
-|---|---|---|
-| Textil | 23/11/2026 | 25/11/2026 |
-| Aceite | 23/11/2026 | 30/11/2026 |
-
-## 5. Datos disponibles
-
-Los conjuntos de datos originales se encuentran en el directorio [`data/raw/`](data/raw/).
-
-| Archivo | Descripción | Escenario |
-|---|---|---|
-| `contenedores.csv` | Inventario de contenedores y base logística. | 1 y 2 |
-| `historico_recogidas.csv` | Histórico de visitas y recogidas realizadas. | 2 y diagnóstico |
-| `lecturas_sensores.csv` | Lecturas diarias de los sensores de llenado. | 1 y comprobación posterior del 2 |
-| `matriz_distancias.csv` | Distancias entre los puntos de la red. | 1 y 2 |
-
-### 5.1. Inventario de contenedores
-
-**Archivo:** [`contenedores.csv`](data/raw/contenedores.csv)
-
-Contiene la información de los 90 contenedores y de la base logística.
-
-| Variable | Descripción |
+| Requisito | Para qué |
 |---|---|
-| `id` | Identificador único del contenedor o de la base. |
-| `tipo` | Tipo de residuo: `TEX`, `ACE` o `BASE`. |
-| `barrio` | Barrio en el que se encuentra el contenedor. |
-| `ubicacion` | Tipo de ubicación del contenedor. |
-| `lat` | Latitud. |
-| `lon` | Longitud. |
-| `capacidad_kg` | Capacidad útil en kilogramos. |
-| `zona_restringida` | Indica si existen restricciones horarias de acceso. |
-| `sector_actual` | Sector asignado en el sistema actual de recogida. |
-| `fecha_alta` | Fecha de instalación del contenedor. |
+| Python 3.11 o superior | Lo único que hay que tener instalado. |
+| Conexión a internet | La primera vez, para instalar las dependencias; después, solo para el fondo del mapa. |
 
-El identificador `BASE` corresponde a la base logística de Guadalcacín.
+El front es una página estática, [`web/index.html`](web/index.html), y los datos que pinta ya están en el repositorio: también se puede abrir con doble clic, sin ejecutar nada.
 
-### 5.2. Histórico de recogidas
+Otros comandos:
 
-**Archivo:** [`historico_recogidas.csv`](data/raw/historico_recogidas.csv)
-
-Contiene 3.689 visitas realizadas entre el 4 de noviembre de 2024 y el 20 de noviembre de 2026.
-
-Cada fila representa una visita a un contenedor.
-
-| Variable | Descripción |
+| Comando | Qué hace |
 |---|---|
-| `fecha` | Fecha de la recogida. |
-| `id` | Identificador del contenedor. |
-| `tipo` | Tipo de residuo. |
-| `kg_recogidos` | Kilogramos recogidos durante la visita. |
-| `estado_observado` | Estado del contenedor en el momento de la recogida. |
-| `dias_desde_ultima` | Días transcurridos desde la recogida anterior. |
+| `make test` | Lanza las pruebas (46). |
+| `make simular` | Recalcula el año simulado de cada política. Tarda unos 3 minutos; el resultado ya está guardado. |
+| `make servir` | Sirve el front en la red local, para abrir la hoja del conductor desde un móvil: `http://<ip-del-ordenador>:8000/?vista=conductor&residuo=TEX`. |
 
-Consideraciones:
+## 2. Resultados
 
-- Los pesos ausentes corresponden a visitas en las que la báscula no registró el peso.
-- Cuando un contenedor está desbordado, los kilogramos registrados no representan necesariamente todo el material depositado.
-- Los intervalos entre recogidas pueden variar debido a festivos y cancelaciones.
-- Algunos contenedores se instalaron durante el periodo analizado y disponen de menos observaciones.
-- Todos los contenedores existentes al inicio de la simulación se vaciaron el 1 de noviembre de 2024.
+Los resultados están en tres sitios:
 
-### 5.3. Lecturas de sensores
-
-**Archivo:** [`lecturas_sensores.csv`](data/raw/lecturas_sensores.csv)
-
-Contiene las lecturas diarias de los sensores entre el 28 de septiembre y el 23 de noviembre de 2026, realizadas a las 06:00.
-
-| Variable | Descripción |
+| Dónde | Qué hay |
 |---|---|
-| `fecha_hora` | Fecha y hora de la lectura. |
-| `id` | Identificador del contenedor. |
-| `tipo` | Tipo de residuo. |
-| `nivel_pct` | Porcentaje de llenado registrado. |
+| El front, [`web/index.html`](web/index.html) | Todo, de forma interactiva: mapa, rutas, modelo, sensores y diagnóstico. |
+| [`resultados/`](resultados/) | Los mismos resultados en CSV: hojas de ruta del día, indicadores, diagnóstico, validación del modelo, año simulado y valor del sensor por contenedor. |
+| Este apartado | El resumen, pregunta a pregunta. |
 
-Los sensores presentan un margen de error de ±4 puntos porcentuales. Aproximadamente un 2 % de las lecturas diarias no llega.
+### 2.1. Diagnóstico de las rutas fijas en 2025 (pregunta 1)
 
-Una lectura ausente no implica que el contenedor esté vacío.
-
-### 5.4. Matriz de distancias
-
-**Archivo:** [`matriz_distancias.csv`](data/raw/matriz_distancias.csv)
-
-Contiene las distancias, expresadas en kilómetros, entre todos los puntos de la red, incluyendo los contenedores y la base logística.
-
-Las distancias se han calculado aplicando un factor de 1,35 a la distancia en línea recta.
-
-Este factor ya está incorporado en los datos y no debe aplicarse nuevamente.
-
-### 5.5. Naturaleza de los datos
-
-Los datos operativos utilizados en este proyecto son sintéticos y han sido generados con fines exclusivamente docentes.
-
-Las coordenadas, ubicaciones, tasas de llenado y costes simulados no representan necesariamente la operación real de Madre Coraje.
-
-Los archivos originales deberán conservarse sin modificaciones. Cualquier transformación, limpieza o procesamiento deberá realizarse mediante código reproducible.
-
-## 6. Parámetros operativos
-
-### Vehículos y contenedores
-
-| Parámetro | Textil | Aceite |
+| | Textil | Aceite |
 |---|---:|---:|
-| Capacidad del contenedor | 220 kg | 130 kg |
-| Capacidad del vehículo | 1.400 kg | 600 kg |
-| Coste por kilómetro | 0,42 € | 0,26 € |
-| Tiempo de vaciado | 6 min | 4 min |
-| Tiempo de descarga en la base | 20 min | 15 min |
-| Coste por desbordamiento | 30 € | 20 € |
+| Visitas | 1.395 | 383 |
+| Kg recogidos | 191.832 | 30.651 |
+| Visitas a contenedores casi vacíos | 6,7 % | 4,2 % |
+| Visitas con desbordamiento | 19,6 % | 17,8 % |
+| Km aproximados | 3.408 | 1.341 |
+| Coste de las rutas | 8.567 € | 2.405 € |
+| Coste de los desbordes | 8.220 € | 1.360 € |
+| Coste de ruta por kg | 0,045 € | 0,078 € |
+| Coste por kg contando los desbordes | 0,088 € | 0,123 € |
 
-### Parámetros generales
+La misma política produce a la vez desbordes y visitas inútiles porque trata igual a contenedores muy distintos. En textil, 9 contenedores se desbordan en más de la mitad de sus visitas y 20 no se desbordan nunca, y todos se visitan cada 14 días.
 
-| Parámetro | Valor |
+### 2.2. Rutas del lunes 23/11/2026 (preguntas 2 y 3)
+
+| Plan | Contenedores | Viajes | Kg | Km | Hora de fin | Coste de ruta | Desbordes esperados |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Escenario 1 · textil | 10 | 2 | 2.021 | 32,6 | 10:58 | 76,08 € | 0,19 |
+| Escenario 1 · aceite | 4 | 1 | 398 | 21,3 | 09:22 | 34,30 € | 0,10 |
+| Escenario 2 · textil | 14 (1 de paso) | 2 | 2.307 | 32,2 | 11:21 | 84,00 € | 0,40 |
+| Escenario 2 · aceite | 6 (2 de paso) | 1 | 559 | 21,4 | 09:30 | 37,16 € | 0,05 |
+
+Las cuatro son óptimas demostradas. Frente al vecino más cercano, la ruta de textil sin sensores baja de 40,4 a 32,2 km y de 92,25 € a 84,00 €.
+
+Sin sensores se recogen 8 de los 10 contenedores de textil que piden los sensores y los 4 de aceite. Las hojas de ruta completas están en [`resultados/`](resultados/).
+
+### 2.3. Validación del modelo de llenado (pregunta 3)
+
+Validación temporal, ajustando hasta el 31/08/2026 y prediciendo las 427 recogidas posteriores. La referencia es el ritmo medio de cada contenedor por los días transcurridos. La alarma salta con una probabilidad de desborde del 10 % o más, que es el riesgo máximo aceptado (apartado 4.3).
+
+| | Modelo | Referencia |
+|---|---:|---:|
+| Error medio | 15,6 kg | 21,9 kg |
+| Sesgo | +1,9 kg | −10,4 kg |
+| Desbordes anticipados (de 91) | 91 | 73 |
+| Falsas alarmas | 74 | 22 |
+| Desbordes que esperaba | 94,6 | 38,7 |
+
+Frente a las lecturas reales del 23/11/2026, que no se usan para estimar, el modelo se equivoca de media 17,5 kg por contenedor en textil y 5,1 kg en aceite.
+
+### 2.4. Sensores sí o no (pregunta 4)
+
+| | Rutas fijas | Dinámico sin sensores | Dinámico con 90 sensores | Híbrido (3 sensores) |
+|---|---:|---:|---:|---:|
+| Visitas a contenedores | 1.950 | 2.177 | 1.768 | 2.125 |
+| Km recorridos | 5.693 | 6.472 | 6.123 | 6.435 |
+| Desbordes | 388 | 79 | 71 | 82 |
+| Kg recogidos | 253.324 | 281.472 | 281.238 | 281.507 |
+| Kg perdidos por desborde | 29.784 | 1.485 | 917 | 1.515 |
+| Coste de las rutas | 12.903 € | 14.542 € | 13.155 € | 14.385 € |
+| Coste de los desbordes | 10.849 € | 2.290 € | 2.045 € | 2.389 € |
+| Coste de los sensores | 0 € | 0 € | 4.901 € | 163 € |
+| **Coste total** | **23.752 €** | **16.832 €** | **20.101 €** | **16.937 €** |
+
+- **El salto está en el calendario dinámico, no en los sensores.** Pasar de rutas fijas a decidir con el modelo de llenado ahorra 6.920 € al año (un 29 %), evita 309 desbordes y recupera 28.148 kg más: 24.825 kg de ropa y 3.322 kg de aceite, que son unos 3,6 millones de litros de agua sin contaminar.
+- **Sensorizar los 90 contenedores no compensa.** Los sensores ahorran 1.632 € al año de operación (410 visitas y 8 desbordes menos) y cuestan 4.901 €.
+- **Sensorizar una parte tampoco compensa hoy.** De media un sensor ahorra 26 € al año en un contenedor de textil y 2 € en uno de aceite, frente a los 54,60 € que cuesta. Solo tres contenedores rozan ese umbral (TEX-028, TEX-023 y TEX-046), y al simular el híbrido con ellos el ahorro no se confirma.
+- **Si se hiciera un piloto**, el criterio sería el ahorro que deja el sensor en cada contenedor. Los primeros son de dos clases: los muy rápidos, que el modelo visita de más por prudencia (TEX-028 pasa de 95 a 62 visitas al año), y aquellos donde el modelo se equivoca y se desbordan (TEX-023 pasa de 2,6 a 0,6 desbordes).
+
+### 2.5. Sensibilidad (pregunta 6)
+
+El parámetro que decide es el coste anual del sensor. La decisión cambia en estos valores:
+
+| Coste anual por sensor | Qué compensa |
 |---|---|
-| Velocidad media | 25 km/h |
-| Coste del conductor | 21 €/hora |
-| Inicio de jornada | 08:00 |
-| Fin de jornada | 15:00 |
-| Horario de acceso a la zona centro | 08:00–11:00 |
-| Recogida dinámica de textil | Lunes, miércoles y viernes |
-| Recogida dinámica de aceite | Lunes |
+| 54,60 € (hoy: 165 € de instalación y 1,80 € al mes) | 3 contenedores, con un beneficio de 37 € que no se confirma al simularlo |
+| 45 € | 8 contenedores |
+| 33 € | 18 contenedores |
+| 21,60 € (solo la cuota, instalación gratis) | 35 contenedores; los 90 siguen sin compensar |
+| 18,19 € o menos | Los 90 contenedores |
 
-### Sensores
+Con la cuota actual de 1,80 € al mes, sensorizar los 90 no compensa ni con la instalación gratis. Dicho de otro modo, los sensores se pagan evitando visitas: compensarían en los 90 si una visita más costara unos 11 €, y en esta red cuesta 3,36 €. Eso apunta a redes más dispersas que la de Jerez. El front permite mover el precio y ver el resultado al momento.
 
-| Parámetro | Valor |
-|---|---:|
-| Coste de instalación por sensor | 165 € |
-| Coste mensual por sensor | 1,80 € |
-| Vida útil | 5 años |
-| Precisión | ±4 puntos porcentuales |
-| Lecturas diarias ausentes | 2 % |
+El valor por contenedor tiene ruido de simulación (unos 6 € de error típico) y la curva suma ahorros individuales, así que es una aproximación.
 
-## 7. Restricciones del problema
+### 2.6. Producto (pregunta 5)
 
-La solución desarrollada deberá respetar las siguientes condiciones:
+El front tiene dos vistas sobre el mismo plan. Se cambia de una a otra con el selector de la cabecera o con la dirección.
 
-1. **Capacidad:** ningún viaje podrá superar la carga útil del vehículo.
-2. **Jornada:** los vehículos deberán salir de la base a las 08:00 y regresar, habiendo descargado, antes de las 15:00.
-3. **Ventanas horarias:** los contenedores situados en la zona centro únicamente podrán atenderse entre las 08:00 y las 11:00.
-4. **Nivel de servicio:** se deberá minimizar el riesgo de que los contenedores se desborden antes de la siguiente oportunidad de recogida.
-5. **Prioridad:** cuando no sea posible recoger todos los contenedores seleccionados, deberán aplazarse los menos urgentes e identificarse en los resultados.
+**Qué ve el conductor por la mañana**
 
-Cada vehículo podrá realizar varios viajes durante una misma jornada, regresando a la base para descargar antes de iniciar un nuevo viaje.
+Su hoja de ruta, pensada para el móvil (`?vista=conductor&residuo=TEX`):
 
-## 8. Desarrollo del proyecto
+- **De un vistazo:** cuántas paradas y viajes tiene, los kg previstos y a qué hora vuelve.
+- **Avisos:** las paradas de la zona centro, que solo admiten carga hasta las 11:00, y lo que se aplaza.
+- **La ruta en orden:** cada parada con su hora de llegada, el contenedor, el barrio, los kg previstos y un enlace para llegar. Cada viaje termina con la vuelta a la base y la carga con la que vuelve.
+- **El parte de recogida:** marca cada parada al hacerla y apunta lo que marca la báscula y cómo estaba el contenedor. Lo apuntado se guarda en el móvil y se descarga con el mismo formato que el histórico de recogidas.
+- **El mapa** con sus paradas numeradas y la hoja de ruta descargable.
 
-El trabajo deberá abordar los siguientes bloques:
+El parte cierra el círculo: lo que el conductor pesa hoy es lo que el modelo de llenado aprende mañana. Sin sensores, la báscula del camión es el sensor.
 
-### 8.1. Diagnóstico del sistema actual
+**Qué ve la delegada**
 
-Analizar el histórico correspondiente al año 2025 y calcular, para cada tipo de residuo:
+- **Los dos vehículos a la vez:** contenedores, viajes, kg, km, hora de fin, coste y desbordes esperados de cada uno, con su ruta dibujada como una línea de paradas.
+- **Avisos del día:** contenedores que ya están llenos, lecturas de sensor que no han llegado, lo que no cabe en la jornada y los desbordes que se esperan entre lo que no se recoge.
+- **Plan del día:** el mapa con los contenedores coloreados por nivel y las rutas por viaje, la hoja de ruta y el motivo de cada parada.
+- **Modelo de llenado:** si el modelo acierta, qué ha aprendido y cuánto se equivoca frente a los sensores.
+- **Sensores sí o no:** el año simulado con cada política y el precio al que compensaría un sensor, que se puede mover.
+- **Rutas fijas:** el diagnóstico del sistema actual.
 
-- Número de visitas.
-- Kilogramos recogidos.
-- Porcentaje de visitas a contenedores casi vacíos.
-- Porcentaje de desbordamientos.
-- Kilómetros aproximados recorridos.
-- Coste por kilogramo recogido.
+**Qué cambiaría para las 20 naves y los 1.512 contenedores**
 
-### 8.2. Optimización con sensores
+- **Una planificación por nave.** Son unos 76 contenedores por nave, el tamaño de este caso, así que el motor sirve nave a nave sin cambios de fondo. El problema diario seguiría resolviéndose de forma exacta; donde una nave supere los 25 candidatos al día entra la heurística, que ya está.
+- **Flota.** Aquí hay un vehículo por residuo. Con varios por nave, el modelo de rutas pasa de un camino a uno por vehículo, con las mismas restricciones.
+- **Distancias y tiempos reales.** Sustituir la línea recta por 1,35 por distancias y tiempos de carretera, con sus franjas horarias y sus zonas restringidas de cada ciudad.
+- **Modelo de llenado por delegación.** La estructura jerárquica ya admite un nivel más: cada ciudad con su calendario (ferias, festivos, vacaciones) y cada contenedor nuevo partiendo de los parecidos de su ciudad.
+- **Datos y operación.** Una base de datos en lugar de ficheros, el parte del conductor entrando solo desde el móvil, también sin cobertura, y el modelo reajustándose cada mes. Usuarios con su papel: conductor, delegada, dirección.
+- **Sensores, nave a nave.** La misma simulación dice dónde compensan: donde una visita más cueste del orden de 11 €, es decir, en redes dispersas.
 
-Diseñar una regla de selección de contenedores y formular matemáticamente el problema de optimización de rutas, incluyendo:
+## 3. Decisiones adoptadas
 
-- Variables de decisión.
-- Función objetivo.
-- Restricciones.
-- Método de resolución.
-- Justificación del algoritmo seleccionado.
-- Resultados de la planificación.
+| Decisión | En lugar de | Por qué |
+|---|---|---|
+| Un solo motor para los dos escenarios; solo cambia la información de la que parte | Dos soluciones separadas | La diferencia entre escenarios queda reducida a lo que se quiere medir: lo que vale la información del sensor. |
+| Modelo de llenado ajustado por máxima verosimilitud, con los desbordes como datos censurados | Ritmo medio de cada contenedor por los días transcurridos | El peso anotado en un desborde es la capacidad, no lo depositado. El ritmo medio deja sin anticipar 18 de los 91 desbordes de la validación; el modelo, ninguno. |
+| Modelo jerárquico: cada contenedor parte de la media de su grupo | Tratar aparte los contenedores con poca historia | Los tres contenedores nuevos tienen predicción desde el primer día, con más incertidumbre. |
+| Regla en dos niveles: obligatorio con un 10 % de riesgo; por debajo, solo si compensa | Un umbral de nivel de llenado, o decidir todo por precio | El precio puro dejaba sin recoger un contenedor con un 39 % de riesgo, contra el nivel de servicio. El 10 % sale de los costes y es el umbral de menor coste en la validación. |
+| Rutas resueltas de forma exacta, como programa lineal entero | Solo una heurística | El problema de un día es pequeño (de 4 a 15 contenedores) y así se demuestra que la ruta es óptima. La heurística queda de respaldo. |
+| Solver HiGHS, que trae SciPy | OR-Tools | Evita una dependencia más, que además no tenía versión estable para la versión de Python usada. |
+| Con sensores, el sensor da el nivel y el modelo de llenado la proyección | Proyectar a ritmo constante | El ritmo constante ignora el fin de semana y la variabilidad diaria, e infravalora el riesgo de desborde. |
+| Comparar políticas simulando un año en un gemelo digital | Multiplicar el coste de un día por los días de ruta | Lo que se recoge hoy cambia lo que hay mañana. El gemelo se contrasta con 2025: 17,8 % de desbordes en textil frente al 19,6 % real. |
+| No recomendar sensores, tampoco en una parte | Sensorizar los 90, o un híbrido | Un sensor ahorra de media 26 € al año en textil y 2 € en aceite, y cuesta 54,60 €. Al simular el híbrido, el ahorro no se confirma. |
+| Front en HTML estático, con los datos ya calculados | Una aplicación con servidor | Se abre con doble clic y funciona en un móvil. Dos vistas: delegada y conductor. |
+| `python run.py` como único comando | `make`, que no existe en todos los sistemas | Solo necesita Python y funciona igual en Windows, macOS y Linux. |
+| Datos originales intactos y semillas fijas | — | Todo resultado se regenera con el mismo comando y da lo mismo. |
 
-### 8.3. Estimación sin sensores
+## 4. Cómo funciona
 
-Desarrollar y validar un algoritmo de estimación del llenado basado en el histórico de recogidas.
+### 4.1. Un motor, dos escenarios
 
-La validación deberá respetar la separación temporal indicada en el enunciado:
+Los dos escenarios comparten el mismo motor. `estimacion.py` devuelve para cada contenedor la misma tabla (kg, ritmo, incertidumbre y probabilidad de desborde antes de la siguiente ruta), y la regla de recogida, las rutas y el front trabajan sobre ella sin saber de qué escenario viene.
 
-| Conjunto | Periodo |
-|---|---|
-| Entrenamiento | Hasta el 31/08/2026 |
-| Validación | Recogidas posteriores al 31/08/2026 |
+- **Escenario 2, sin sensores.** Todo sale del modelo de llenado, ajustado solo con el histórico de recogidas.
+- **Escenario 1, con sensores.** El sensor dice cuánto hay y a qué ritmo ha crecido, y el modelo de llenado aporta la forma de la proyección: qué días vienen y cuánto varía lo que se deposita de un día a otro.
 
-Se deberá evaluar el error medio en kilogramos, los desbordamientos anticipados y las falsas alarmas.
-
-### 8.4. Comparación económica
-
-Comparar los escenarios con y sin sensores, considerando:
-
-- Costes de recogida.
-- Costes de desplazamiento.
-- Costes de personal.
-- Desbordamientos esperados.
-- Costes de instalación y mantenimiento de sensores.
-- Proyección económica anual.
-
-Se deberá justificar si resulta conveniente sensorizar todos los contenedores, únicamente una parte de ellos o ninguno.
-
-### 8.5. Producto e interfaz
-
-Desarrollar una interfaz que permita utilizar y visualizar la solución obtenida.
-
-La interfaz deberá incluir:
-
-- Mapa de contenedores.
-- Representación del nivel de llenado medido o estimado.
-- Visualización de las rutas diferenciadas por viajes.
-- Selector de escenario.
-- Selector de tipo de residuo.
-- Indicadores operativos y económicos.
-- Desbordamientos esperados.
-- Hoja de ruta descargable para el conductor.
-
-La hoja de ruta deberá mostrar el orden de visita, el identificador del contenedor, el barrio, la hora estimada de llegada y los kilogramos esperados.
-
-También deberá considerarse cómo adaptar la solución a una red logística de mayor tamaño.
-
-### 8.6. Análisis de sensibilidad
-
-Evaluar cómo afectan los cambios en los parámetros del problema a las decisiones obtenidas.
-
-Se deberá identificar al menos un parámetro cuyo cambio pueda modificar la decisión final y determinar el valor a partir del cual se produce dicho cambio.
-
-## 9. Estructura inicial del repositorio
-
-```text
-sim-madre-coraje-route-optimization/
-├── data/
-│   └── raw/
-│       ├── contenedores.csv
-│       ├── historico_recogidas.csv
-│       ├── lecturas_sensores.csv
-│       └── matriz_distancias.csv
-├── docs/
-│   └── assignment/
-│       └── ...
-├── .gitattributes
-├── .gitignore
-└── README.md
-```
-
-Este repositorio proporciona únicamente la estructura inicial, el enunciado y los datos necesarios para resolver el caso.
-
-Cada equipo será responsable de diseñar y ampliar la estructura de su propio proyecto.
-
-Se recomienda separar adecuadamente el código fuente, los datos procesados, las configuraciones, los experimentos, las pruebas, los resultados y la interfaz de usuario.
-
-## 10. Cómo ejecutar
-
-```bash
-make run
-```
-
-La primera vez crea el entorno `.venv` e instala las dependencias. Después calcula el plan del día y abre el front en el navegador. Requiere Python 3.11 o superior y `make`; el mapa necesita conexión a internet.
-
-El front es una página HTML estática, [`web/index.html`](web/index.html), que también se puede abrir con doble clic: los datos que pinta están en `web/datos.js`, generado por el paso anterior.
-
-Para abrir la hoja del conductor desde un móvil de la misma red:
-
-```bash
-make servir
-```
-
-y en el móvil, `http://<ip-del-ordenador>:8000/?vista=conductor&residuo=TEX`.
-
-Para lanzar las pruebas:
-
-```bash
-make test
-```
-
-Sin `make`, los pasos equivalentes son crear un entorno virtual, instalar con `pip install -e ".[dev]"` y lanzar `python -m madre_coraje.exportar --abrir`.
-
-## 11. Estructura del código
-
-| Ruta | Qué hace |
-|---|---|
-| `src/madre_coraje/config.py` | Todos los parámetros del enunciado. El análisis de sensibilidad se hace moviéndolos aquí. |
-| `src/madre_coraje/datos.py` | Carga y valida los cuatro ficheros sin modificarlos. |
-| `src/madre_coraje/estimacion.py` | Estado de cada contenedor (kg, ritmo, incertidumbre y riesgo de desborde). Misma tabla para los dos escenarios. |
-| `src/madre_coraje/llenado.py` | Modelo de llenado del escenario 2, ajustado solo con el histórico. |
-| `src/madre_coraje/validacion.py` | Validación temporal del modelo y contraste con los sensores. |
-| `src/madre_coraje/seleccion.py` | Regla que decide qué es obligatorio recoger hoy y qué es opcional. |
-| `src/madre_coraje/rutas.py` | Modelo exacto de rutas, heurística, cálculo de horarios y comprobación de restricciones. |
-| `src/madre_coraje/planificador.py` | Une las piezas: plan del día, indicadores y hoja de ruta. |
-| `src/madre_coraje/simulacion.py` | Gemelo digital de la red, simulación de un año con cada política y valor del sensor por contenedor. |
-| `data/processed/simulacion_anual.json` | Resultados guardados de esa simulación. Se regeneran con `make simular`. |
-| `src/madre_coraje/diagnostico.py` | Indicadores de las rutas fijas (pregunta 1). |
-| `src/madre_coraje/exportar.py` | Ejecuta el motor y deja en `web/datos.js` todo lo que pinta el front. |
-| `web/` | Front en HTML, CSS y JavaScript sin dependencias de compilación: vista de la delegada y vista del conductor. |
-| `tests/` | Pruebas de datos, restricciones, modelo de llenado, optimizador de rutas, simulación y datos del front. |
-
-Los dos escenarios comparten el mismo motor. Solo cambia la información de la que parte `estimacion.py`. En el escenario 2 todo sale del modelo de llenado. En el escenario 1 el sensor dice cuánto hay y a qué ritmo ha crecido, y el modelo de llenado aporta la forma de la proyección: qué días vienen y cuánto varía lo que se deposita de un día a otro.
-
-## 12. Modelo de llenado (escenario 2)
+### 4.2. Modelo de llenado
 
 Lo que cae cada día en un contenedor se modela como un producto de factores:
 
@@ -398,26 +219,12 @@ Una recogida observa la suma de los días transcurridos desde la anterior. Esa s
 | Poca historia | El ritmo de cada contenedor parte de la media de su grupo (residuo y ubicación) y se separa de ella según acumula visitas. |
 | Incertidumbre | La predicción es una distribución: ruido de la suma más incertidumbre sobre el ritmo del contenedor. |
 
-Validación temporal, ajustando hasta el 31/08/2026 y prediciendo las 427 recogidas posteriores. La referencia es el ritmo medio de cada contenedor por los días transcurridos. La alarma salta con una probabilidad de desborde del 10 % o más, que es el riesgo máximo aceptado (sección 13).
-
-| | Modelo | Referencia |
-|---|---:|---:|
-| Error medio | 15,6 kg | 21,9 kg |
-| Sesgo | +1,9 kg | −10,4 kg |
-| Desbordes anticipados (de 91) | 91 | 73 |
-| Falsas alarmas | 74 | 22 |
-| Desbordes que esperaba | 94,6 | 38,7 |
-
-Frente a las lecturas reales del 23/11/2026, que no se usan para estimar, el modelo se equivoca de media 17,5 kg por contenedor en textil y 5,1 kg en aceite.
-
 Dos límites que el histórico impone y que el modelo declara:
 
 - **Contenedores que se desbordan siempre.** Solo se conoce una cota inferior de su ritmo. El modelo los sitúa por encima de esa cota, con la incertidumbre del grupo.
 - **Fin de semana.** Casi todos los intervalos son múltiplos de 7 días, así que su efecto apenas se puede medir. Se estima con un único parámetro común a los dos residuos.
 
-## 13. Regla de recogida y rutas
-
-### Qué se recoge hoy
+### 4.3. Regla de recogida
 
 La regla es la misma en los dos escenarios; solo cambia de dónde sale la probabilidad de desborde antes de la siguiente ruta (del sensor o del modelo de llenado).
 
@@ -426,7 +233,7 @@ La regla es la misma en los dos escenarios; solo cambia de dónde sale la probab
 
 El 10 % sale de los costes. Compensa adelantar una visita cuando `probabilidad × coste del desborde > coste de una parada más`. En las rutas del 23/11/2026 una parada más cuesta de media 2,76 € en textil y 1,96 € en aceite, frente a 30 € y 20 € del desborde: el punto de equilibrio es el 9 % y el 10 %. Además, es el umbral de menor coste total en la validación del modelo (en aceite el mínimo está en el 20 %, con diferencias de pocos euros), y el coste apenas cambia entre el 10 % y el 20 %.
 
-### Modelo matemático
+### 4.4. Modelo matemático de rutas
 
 Conjuntos: contenedores candidatos `N`, obligatorios `B ⊆ N` y zona restringida `R ⊆ N`. `O` es la salida de la base y `E` la llegada.
 
@@ -451,26 +258,13 @@ Objetivo: minimizar el coste de la ruta (km del vehículo y horas de conductor, 
 | Jornada | La suma de los minutos de los arcos usados no supera las 7 horas (no hay esperas). |
 | Ventana del centro | `t_j ≥ t_i + minutos_ij − M · (1 − x_ij)` y `t_j + vaciado ≤ 11:00` si `j ∈ R`. |
 
-### Exacta o heurística
+**Exacta o heurística**
 
 Se resuelve de forma **exacta** con el solver HiGHS que trae SciPy, porque el problema de un día es pequeño (entre 4 y 15 candidatos) y así se puede afirmar que la ruta es la óptima. El orden entre viajes solo importa por la ventana del centro: primero se resuelve el modelo sin ella, que es más pequeño, y solo si sus viajes no se pueden ordenar para cumplirla se resuelve el modelo completo.
 
 La **heurística** (construcción voraz y mejora local) queda como respaldo: se usa con más de 25 candidatos o si el solver agota el tiempo, y es la que escalaría a una red mayor. En tres de los cuatro casos del día encuentra el óptimo; en el cuarto se queda un 8 % por encima.
 
-### Rutas del 23/11/2026
-
-| Plan | Contenedores | Viajes | Kg | Km | Hora de fin | Coste de ruta | Desbordes esperados |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Escenario 1 · textil | 10 | 2 | 2.021 | 32,6 | 10:58 | 76,08 € | 0,19 |
-| Escenario 1 · aceite | 4 | 1 | 398 | 21,3 | 09:22 | 34,30 € | 0,10 |
-| Escenario 2 · textil | 14 (1 de paso) | 2 | 2.307 | 32,2 | 11:21 | 84,00 € | 0,40 |
-| Escenario 2 · aceite | 6 (2 de paso) | 1 | 559 | 21,4 | 09:30 | 37,16 € | 0,05 |
-
-Las cuatro son óptimas demostradas. Frente al vecino más cercano, la ruta de textil sin sensores baja de 40,4 a 32,2 km y de 92,25 € a 84,00 €.
-
-## 14. Sensores sí o no
-
-### Cómo se compara
+### 4.5. Gemelo digital y simulación
 
 Comparar un solo día no basta: hay que ver qué pasa cuando cada política decide durante un año. Para eso se usa un **gemelo digital** de la red, que genera lo que se deposita cada día en cada contenedor con la estacionalidad, la tendencia y el fin de semana del modelo de llenado, y con el ritmo de cada contenedor que resulta de fundir el histórico y los sensores, cada fuente pesada por su precisión. Usar los sensores aquí no rompe la regla del escenario 2: el gemelo es el árbitro, no el algoritmo.
 
@@ -485,78 +279,30 @@ El gemelo se contrasta repitiendo en él las visitas reales del histórico, en l
 
 Después se simulan 52 semanas desde el 23/11/2026 con cada política. Todas se enfrentan a los mismos depósitos y usan la misma regla y las mismas rutas heurísticas; solo cambia la información con la que deciden. Sin sensores, el modelo de llenado se reajusta cada cuatro semanas con las recogidas que la propia política genera. Las cifras son la media de ocho repeticiones.
 
-### Un año con cada política
+## 5. Estructura del repositorio
 
-| | Rutas fijas | Dinámico sin sensores | Dinámico con 90 sensores | Híbrido (3 sensores) |
-|---|---:|---:|---:|---:|
-| Visitas a contenedores | 1.950 | 2.177 | 1.768 | 2.125 |
-| Km recorridos | 5.693 | 6.472 | 6.123 | 6.435 |
-| Desbordes | 388 | 79 | 71 | 82 |
-| Kg recogidos | 253.324 | 281.472 | 281.238 | 281.507 |
-| Kg perdidos por desborde | 29.784 | 1.485 | 917 | 1.515 |
-| Coste de las rutas | 12.903 € | 14.542 € | 13.155 € | 14.385 € |
-| Coste de los desbordes | 10.849 € | 2.290 € | 2.045 € | 2.389 € |
-| Coste de los sensores | 0 € | 0 € | 4.901 € | 163 € |
-| **Coste total** | **23.752 €** | **16.832 €** | **20.101 €** | **16.937 €** |
-
-### Respuesta
-
-- **El salto está en el calendario dinámico, no en los sensores.** Pasar de rutas fijas a decidir con el modelo de llenado ahorra 6.920 € al año (un 29 %), evita 309 desbordes y recupera 28.148 kg más: 24.825 kg de ropa y 3.322 kg de aceite, que son unos 3,6 millones de litros de agua sin contaminar.
-- **Sensorizar los 90 contenedores no compensa.** Los sensores ahorran 1.632 € al año de operación (410 visitas y 8 desbordes menos) y cuestan 4.901 €.
-- **Sensorizar una parte tampoco compensa hoy.** De media un sensor ahorra 26 € al año en un contenedor de textil y 2 € en uno de aceite, frente a los 54,60 € que cuesta. Solo tres contenedores rozan ese umbral (TEX-028, TEX-023 y TEX-046), y al simular el híbrido con ellos el ahorro no se confirma.
-- **Si se hiciera un piloto**, el criterio sería el ahorro que deja el sensor en cada contenedor. Los primeros son de dos clases: los muy rápidos, que el modelo visita de más por prudencia (TEX-028 pasa de 95 a 62 visitas al año), y aquellos donde el modelo se equivoca y se desbordan (TEX-023 pasa de 2,6 a 0,6 desbordes).
-
-### Sensibilidad
-
-El parámetro que decide es el coste anual del sensor. La decisión cambia en estos valores:
-
-| Coste anual por sensor | Qué compensa |
+| Ruta | Qué hace |
 |---|---|
-| 54,60 € (hoy: 165 € de instalación y 1,80 € al mes) | 3 contenedores, con un beneficio de 37 € que no se confirma al simularlo |
-| 45 € | 8 contenedores |
-| 33 € | 18 contenedores |
-| 21,60 € (solo la cuota, instalación gratis) | 35 contenedores; los 90 siguen sin compensar |
-| 18,19 € o menos | Los 90 contenedores |
+| `run.py` | El comando único: prepara el entorno, calcula y abre el front. |
+| `src/madre_coraje/config.py` | Todos los parámetros del enunciado. El análisis de sensibilidad se hace moviéndolos aquí. |
+| `src/madre_coraje/datos.py` | Carga y valida los cuatro ficheros sin modificarlos. |
+| `src/madre_coraje/estimacion.py` | Estado de cada contenedor (kg, ritmo, incertidumbre y riesgo de desborde). Misma tabla para los dos escenarios. |
+| `src/madre_coraje/llenado.py` | Modelo de llenado, ajustado solo con el histórico. |
+| `src/madre_coraje/validacion.py` | Validación temporal del modelo y contraste con los sensores. |
+| `src/madre_coraje/seleccion.py` | Regla que decide qué es obligatorio recoger hoy y qué es opcional. |
+| `src/madre_coraje/rutas.py` | Modelo exacto de rutas, heurística, cálculo de horarios y comprobación de restricciones. |
+| `src/madre_coraje/planificador.py` | Une las piezas: plan del día, indicadores y hoja de ruta. |
+| `src/madre_coraje/diagnostico.py` | Indicadores de las rutas fijas. |
+| `src/madre_coraje/simulacion.py` | Gemelo digital de la red, simulación de un año con cada política y valor del sensor por contenedor. |
+| `src/madre_coraje/exportar.py` | Ejecuta el motor y deja los resultados en `web/datos.js` y en `resultados/`. |
+| `web/` | Front en HTML, CSS y JavaScript sin dependencias de compilación: vista de la delegada y vista del conductor. |
+| `resultados/` | Resultados en CSV. Se regeneran con el comando único. |
+| `data/raw/` | Los cuatro ficheros del caso, sin modificar. |
+| `data/processed/simulacion_anual.json` | Resultados guardados de la simulación anual. Se regeneran con `make simular`. |
+| `tests/` | Pruebas de datos, restricciones, modelo de llenado, optimizador de rutas, simulación y resultados. |
+| `docs/assignment/ENUNCIADO.pdf` | El enunciado del caso. |
 
-Con la cuota actual de 1,80 € al mes, sensorizar los 90 no compensa ni con la instalación gratis. Dicho de otro modo, los sensores se pagan evitando visitas: compensarían en los 90 si una visita más costara unos 11 €, y en esta red cuesta 3,36 €. Eso apunta a redes más dispersas que la de Jerez. El front permite mover el precio y ver el resultado al momento.
-
-El valor por contenedor tiene ruido de simulación (unos 6 € de error típico) y la curva suma ahorros individuales, así que es una aproximación.
-
-## 15. Producto
-
-El front tiene dos vistas sobre el mismo plan. Se cambia de una a otra con el selector de la cabecera o con la dirección.
-
-### Qué ve el conductor por la mañana
-
-Su hoja de ruta, pensada para el móvil (`?vista=conductor&residuo=TEX`):
-
-- **De un vistazo:** cuántas paradas y viajes tiene, los kg previstos y a qué hora vuelve.
-- **Avisos:** las paradas de la zona centro, que solo admiten carga hasta las 11:00, y lo que se aplaza.
-- **La ruta en orden:** cada parada con su hora de llegada, el contenedor, el barrio, los kg previstos y un enlace para llegar. Cada viaje termina con la vuelta a la base y la carga con la que vuelve.
-- **El parte de recogida:** marca cada parada al hacerla y apunta lo que marca la báscula y cómo estaba el contenedor. Lo apuntado se guarda en el móvil y se descarga con el mismo formato que el histórico de recogidas.
-- **El mapa** con sus paradas numeradas y la hoja de ruta descargable.
-
-El parte cierra el círculo: lo que el conductor pesa hoy es lo que el modelo de llenado aprende mañana. Sin sensores, la báscula del camión es el sensor.
-
-### Qué ve la delegada
-
-- **Los dos vehículos a la vez:** contenedores, viajes, kg, km, hora de fin, coste y desbordes esperados de cada uno, con su ruta dibujada como una línea de paradas.
-- **Avisos del día:** contenedores que ya están llenos, lecturas de sensor que no han llegado, lo que no cabe en la jornada y los desbordes que se esperan entre lo que no se recoge.
-- **Plan del día:** el mapa con los contenedores coloreados por nivel y las rutas por viaje, la hoja de ruta y el motivo de cada parada.
-- **Modelo de llenado:** si el modelo acierta, qué ha aprendido y cuánto se equivoca frente a los sensores.
-- **Sensores sí o no:** el año simulado con cada política y el precio al que compensaría un sensor, que se puede mover.
-- **Rutas fijas:** el diagnóstico del sistema actual.
-
-### Qué cambiaría para las 20 naves y los 1.512 contenedores
-
-- **Una planificación por nave.** Son unos 76 contenedores por nave, el tamaño de este caso, así que el motor sirve nave a nave sin cambios de fondo. El problema diario seguiría resolviéndose de forma exacta; donde una nave supere los 25 candidatos al día entra la heurística, que ya está.
-- **Flota.** Aquí hay un vehículo por residuo. Con varios por nave, el modelo de rutas pasa de un camino a uno por vehículo, con las mismas restricciones.
-- **Distancias y tiempos reales.** Sustituir la línea recta por 1,35 por distancias y tiempos de carretera, con sus franjas horarias y sus zonas restringidas de cada ciudad.
-- **Modelo de llenado por delegación.** La estructura jerárquica ya admite un nivel más: cada ciudad con su calendario (ferias, festivos, vacaciones) y cada contenedor nuevo partiendo de los parecidos de su ciudad.
-- **Datos y operación.** Una base de datos en lugar de ficheros, el parte del conductor entrando solo desde el móvil, también sin cobertura, y el modelo reajustándose cada mes. Usuarios con su papel: conductor, delegada, dirección.
-- **Sensores, nave a nave.** La misma simulación dice dónde compensan: donde una visita más cueste del orden de 11 €, es decir, en redes dispersas.
-
-## 16. Supuestos
+## 6. Supuestos
 
 1. **Lecturas de sensores.** La lectura de las 06:00 de un día con recogida ya refleja el vaciado (así aparece en los datos). El error de una lectura se trata como una desviación típica de 4 puntos.
 2. **Ritmo con sensores.** Incremento medio diario de las últimas cuatro semanas, sin contar los días de recogida ni las lecturas saturadas (96 % o más). Del histórico solo se usan las fechas de recogida.
@@ -571,3 +317,144 @@ El parte cierra el círculo: lo que el conductor pesa hoy es lo que el modelo de
 11. **Diagnóstico.** Los km de las rutas fijas se reconstruyen con el vecino más cercano, y las visitas sin peso se rellenan con la mediana anual del contenedor.
 12. **Simulación.** Un desborde se cuenta una vez por ciclo, cuando el contenedor llega a su capacidad antes de ser recogido. Las rutas fijas siguen su calendario sin festivos ni cancelaciones. Si la carga real no cabe en el vehículo, el conductor vuelve a la base antes de la parada que lo desborda. El coste de los sensores incluye la instalación repartida en sus cinco años de vida.
 13. **Agua.** Los kg de aceite se pasan a litros con una densidad de 0,92 kg por litro; un litro vertido contamina unos 1.000 litros de agua.
+
+## 7. El caso y los datos
+
+El enunciado completo está en [`docs/assignment/ENUNCIADO.pdf`](docs/assignment/ENUNCIADO.pdf). En resumen: la delegación de Madre Coraje en Jerez recoge 60 contenedores de textil y 30 de aceite desde una única base en Guadalcacín, con un camión y una furgoneta. Hoy sigue rutas fijas por sectores, cada 14 días el textil y cada 28 el aceite, y quiere pasar a un calendario dinámico. Hay que planificar el lunes 23 de noviembre de 2026 en dos escenarios, con sensores y sin ellos, y decidir si compensa sensorizar.
+
+Los conjuntos de datos originales se encuentran en el directorio [`data/raw/`](data/raw/).
+
+| Archivo | Descripción | Escenario |
+|---|---|---|
+| `contenedores.csv` | Inventario de contenedores y base logística. | 1 y 2 |
+| `historico_recogidas.csv` | Histórico de visitas y recogidas realizadas. | 2 y diagnóstico |
+| `lecturas_sensores.csv` | Lecturas diarias de los sensores de llenado. | 1 y comprobación posterior del 2 |
+| `matriz_distancias.csv` | Distancias entre los puntos de la red. | 1 y 2 |
+
+### 7.1. Inventario de contenedores
+
+**Archivo:** [`contenedores.csv`](data/raw/contenedores.csv)
+
+Contiene la información de los 90 contenedores y de la base logística.
+
+| Variable | Descripción |
+|---|---|
+| `id` | Identificador único del contenedor o de la base. |
+| `tipo` | Tipo de residuo: `TEX`, `ACE` o `BASE`. |
+| `barrio` | Barrio en el que se encuentra el contenedor. |
+| `ubicacion` | Tipo de ubicación del contenedor. |
+| `lat` | Latitud. |
+| `lon` | Longitud. |
+| `capacidad_kg` | Capacidad útil en kilogramos. |
+| `zona_restringida` | Indica si existen restricciones horarias de acceso. |
+| `sector_actual` | Sector asignado en el sistema actual de recogida. |
+| `fecha_alta` | Fecha de instalación del contenedor. |
+
+El identificador `BASE` corresponde a la base logística de Guadalcacín.
+
+### 7.2. Histórico de recogidas
+
+**Archivo:** [`historico_recogidas.csv`](data/raw/historico_recogidas.csv)
+
+Contiene 3.689 visitas realizadas entre el 4 de noviembre de 2024 y el 20 de noviembre de 2026.
+
+Cada fila representa una visita a un contenedor.
+
+| Variable | Descripción |
+|---|---|
+| `fecha` | Fecha de la recogida. |
+| `id` | Identificador del contenedor. |
+| `tipo` | Tipo de residuo. |
+| `kg_recogidos` | Kilogramos recogidos durante la visita. |
+| `estado_observado` | Estado del contenedor en el momento de la recogida. |
+| `dias_desde_ultima` | Días transcurridos desde la recogida anterior. |
+
+Consideraciones:
+
+- Los pesos ausentes corresponden a visitas en las que la báscula no registró el peso.
+- Cuando un contenedor está desbordado, los kilogramos registrados no representan necesariamente todo el material depositado.
+- Los intervalos entre recogidas pueden variar debido a festivos y cancelaciones.
+- Algunos contenedores se instalaron durante el periodo analizado y disponen de menos observaciones.
+- Todos los contenedores existentes al inicio de la simulación se vaciaron el 1 de noviembre de 2024.
+
+### 7.3. Lecturas de sensores
+
+**Archivo:** [`lecturas_sensores.csv`](data/raw/lecturas_sensores.csv)
+
+Contiene las lecturas diarias de los sensores entre el 28 de septiembre y el 23 de noviembre de 2026, realizadas a las 06:00.
+
+| Variable | Descripción |
+|---|---|
+| `fecha_hora` | Fecha y hora de la lectura. |
+| `id` | Identificador del contenedor. |
+| `tipo` | Tipo de residuo. |
+| `nivel_pct` | Porcentaje de llenado registrado. |
+
+Los sensores presentan un margen de error de ±4 puntos porcentuales. Aproximadamente un 2 % de las lecturas diarias no llega.
+
+Una lectura ausente no implica que el contenedor esté vacío.
+
+### 7.4. Matriz de distancias
+
+**Archivo:** [`matriz_distancias.csv`](data/raw/matriz_distancias.csv)
+
+Contiene las distancias, expresadas en kilómetros, entre todos los puntos de la red, incluyendo los contenedores y la base logística.
+
+Las distancias se han calculado aplicando un factor de 1,35 a la distancia en línea recta.
+
+Este factor ya está incorporado en los datos y no debe aplicarse nuevamente.
+
+### 7.5. Naturaleza de los datos
+
+Los datos operativos utilizados en este proyecto son sintéticos y han sido generados con fines exclusivamente docentes.
+
+Las coordenadas, ubicaciones, tasas de llenado y costes simulados no representan necesariamente la operación real de Madre Coraje.
+
+Los archivos originales deberán conservarse sin modificaciones. Cualquier transformación, limpieza o procesamiento deberá realizarse mediante código reproducible.
+
+### 7.6. Parámetros operativos
+
+#### Vehículos y contenedores
+
+| Parámetro | Textil | Aceite |
+|---|---:|---:|
+| Capacidad del contenedor | 220 kg | 130 kg |
+| Capacidad del vehículo | 1.400 kg | 600 kg |
+| Coste por kilómetro | 0,42 € | 0,26 € |
+| Tiempo de vaciado | 6 min | 4 min |
+| Tiempo de descarga en la base | 20 min | 15 min |
+| Coste por desbordamiento | 30 € | 20 € |
+
+#### Parámetros generales
+
+| Parámetro | Valor |
+|---|---|
+| Velocidad media | 25 km/h |
+| Coste del conductor | 21 €/hora |
+| Inicio de jornada | 08:00 |
+| Fin de jornada | 15:00 |
+| Horario de acceso a la zona centro | 08:00–11:00 |
+| Recogida dinámica de textil | Lunes, miércoles y viernes |
+| Recogida dinámica de aceite | Lunes |
+
+#### Sensores
+
+| Parámetro | Valor |
+|---|---:|
+| Coste de instalación por sensor | 165 € |
+| Coste mensual por sensor | 1,80 € |
+| Vida útil | 5 años |
+| Precisión | ±4 puntos porcentuales |
+| Lecturas diarias ausentes | 2 % |
+
+### 7.7. Restricciones
+
+La solución desarrollada deberá respetar las siguientes condiciones:
+
+1. **Capacidad:** ningún viaje podrá superar la carga útil del vehículo.
+2. **Jornada:** los vehículos deberán salir de la base a las 08:00 y regresar, habiendo descargado, antes de las 15:00.
+3. **Ventanas horarias:** los contenedores situados en la zona centro únicamente podrán atenderse entre las 08:00 y las 11:00.
+4. **Nivel de servicio:** se deberá minimizar el riesgo de que los contenedores se desborden antes de la siguiente oportunidad de recogida.
+5. **Prioridad:** cuando no sea posible recoger todos los contenedores seleccionados, deberán aplazarse los menos urgentes e identificarse en los resultados.
+
+Cada vehículo podrá realizar varios viajes durante una misma jornada, regresando a la base para descargar antes de iniciar un nuevo viaje.

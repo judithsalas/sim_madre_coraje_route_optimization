@@ -1,0 +1,5 @@
+orden,viaje,contenedor,barrio,ubicacion,hora_llegada,kg_esperados,nivel_pct,motivo,accion
+1,1,ACE-014,Picadueñas,calle,08:18,118,91,riesgo alto,recoger
+2,1,ACE-016,Hijuela de Lérida,supermercado,08:28,130,100,riesgo alto,recoger
+3,1,ACE-017,Hijuela de Lérida,zona de bares,08:34,57,44,riesgo alto,recoger
+4,1,ACE-019,Chapín,supermercado,08:50,93,72,riesgo alto,recoger

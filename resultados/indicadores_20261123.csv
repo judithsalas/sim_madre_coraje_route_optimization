@@ -1,0 +1,5 @@
+escenario,residuo,contenedores,de_paso,aplazados,viajes,kg,km,hora_fin,coste_km,coste_conductor,coste_ruta,desbordes_esperados,metodo,distancia_al_optimo_pct
+sensores,TEX,10,0,0,2,2021.360,32.600,10:58,13.692,62.384,76.076,0.192,exacto,0.000
+sensores,ACE,4,0,0,1,398.060,21.314,09:22,5.542,28.754,34.295,0.099,exacto,0.000
+historico,TEX,14,1,0,2,2306.963,32.221,11:21,13.533,70.466,83.998,0.399,exacto,0.000
+historico,ACE,6,2,0,1,558.605,21.372,09:30,5.557,31.602,37.159,0.048,exacto,0.000

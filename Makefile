@@ -3,8 +3,9 @@ PY := .venv/bin/python
 .PHONY: run servir test simular
 
 # Un solo comando: crea el entorno si hace falta, calcula el día y abre el front.
-run: .venv/.instalado
-	$(PY) -m madre_coraje.exportar --abrir
+# Equivale a `python run.py`, que sirve también donde no hay make.
+run:
+	python3 run.py
 
 # Sirve el front en la red local, para abrir la hoja del conductor desde un móvil.
 servir: .venv/.instalado

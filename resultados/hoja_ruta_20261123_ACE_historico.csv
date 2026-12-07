@@ -1,0 +1,7 @@
+orden,viaje,contenedor,barrio,ubicacion,hora_llegada,kg_esperados,nivel_pct,motivo,accion
+1,1,ACE-022,La Granja,supermercado,08:10,84,65,de paso,recoger
+2,1,ACE-019,Chapín,supermercado,08:18,92,71,riesgo alto,recoger
+3,1,ACE-017,Hijuela de Lérida,zona de bares,08:33,52,40,riesgo alto,recoger
+4,1,ACE-016,Hijuela de Lérida,supermercado,08:39,130,100,riesgo alto,recoger
+5,1,ACE-014,Picadueñas,calle,08:50,109,84,riesgo alto,recoger
+6,1,ACE-029,Estancia Barrera,calle,09:00,91,70,de paso,recoger

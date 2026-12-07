@@ -4,9 +4,9 @@ El front es una página HTML estática: no calcula nada. Este módulo ejecuta el
 motor (planes del día en los dos escenarios, validación del modelo, simulación
 anual guardada y diagnóstico) y deja el resultado en un fichero que la página
 carga con una etiqueta <script>, de modo que se puede abrir con doble clic, sin
-servidor.
+servidor. Los mismos resultados se guardan además como CSV en `resultados/`.
 
-    python -m madre_coraje.exportar            # regenera web/datos.js
+    python -m madre_coraje.exportar            # regenera web/datos.js y resultados/
     python -m madre_coraje.exportar --abrir    # y abre la página en el navegador
 """
 
@@ -32,6 +32,7 @@ from .validacion import CORTE, MODELO, REFERENCIA, curva_de_riesgo, error_frente
 
 WEB = RAIZ / "web"
 SALIDA = WEB / "datos.js"
+RESULTADOS = RAIZ / "resultados"
 
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 MESES = [
@@ -40,12 +41,17 @@ MESES = [
 ]  # fmt: skip
 
 
-def construir(datos: Datos, params: Parametros = PARAMS) -> dict:
-    """Todo lo que necesita el front, como diccionario listo para JSON."""
-    planes = {
+def planes_del_dia(datos: Datos, params: Parametros = PARAMS) -> dict[str, dict[str, PlanDia]]:
+    """El plan de cada escenario y residuo: planes[escenario][tipo]."""
+    return {
         escenario: {tipo: planificar_dia(datos, escenario, tipo, params=params) for tipo in params.residuos}
         for escenario in ESCENARIOS
     }
+
+
+def construir(datos: Datos, params: Parametros = PARAMS, planes: dict | None = None) -> dict:
+    """Todo lo que necesita el front, como diccionario listo para JSON."""
+    planes = planes or planes_del_dia(datos, params)
     f = FECHA_PLAN
     return _limpio(
         {
@@ -235,8 +241,57 @@ def escribir(contenido: dict, ruta: Path = SALIDA) -> None:
     ruta.write_text(f"// Generado por `python -m madre_coraje.exportar`. No editar a mano.\nwindow.DATOS = {texto};\n", encoding="utf-8")
 
 
+def escribir_resultados(
+    datos: Datos, params: Parametros = PARAMS, planes: dict | None = None, carpeta: Path = RESULTADOS
+) -> list[Path]:
+    """Los resultados del caso como CSV, uno por pregunta. Devuelve los ficheros escritos."""
+    planes = planes or planes_del_dia(datos, params)
+    carpeta.mkdir(parents=True, exist_ok=True)
+    dia = f"{FECHA_PLAN:%Y%m%d}"
+    escritos = []
+
+    def guardar(tabla: pd.DataFrame, nombre: str, indice: bool = True) -> None:
+        tabla.to_csv(carpeta / nombre, index=indice, float_format="%.3f")
+        escritos.append(carpeta / nombre)
+
+    # Pregunta 1: diagnóstico de las rutas fijas.
+    guardar(diagnostico(datos, params=params), "diagnostico_rutas_fijas_2025.csv")
+
+    # Preguntas 2 y 3: la ruta del día en cada escenario, y sus indicadores.
+    filas = []
+    for escenario, por_tipo in planes.items():
+        for tipo, plan in por_tipo.items():
+            guardar(plan.hoja_de_ruta(), f"hoja_ruta_{dia}_{tipo}_{escenario}.csv", indice=False)
+            i = plan.indicadores
+            filas.append(
+                {
+                    "escenario": escenario, "residuo": tipo,
+                    **{k: i[k] for k in ("contenedores", "de_paso", "aplazados", "viajes", "kg", "km")},
+                    "hora_fin": hora(i["fin_min"]),
+                    **{k: i[k] for k in ("coste_km", "coste_conductor", "coste_ruta", "desbordes_esperados")},
+                    "metodo": plan.solucion.metodo, "distancia_al_optimo_pct": i["gap_pct"],
+                }
+            )  # fmt: skip
+    guardar(pd.DataFrame(filas), f"indicadores_{dia}.csv", indice=False)
+
+    # Pregunta 3: validación del modelo de llenado. Pregunta 4: su error frente a los sensores.
+    _, resumen, _ = validar(datos, params=params)
+    guardar(resumen, "validacion_modelo_llenado.csv")
+    guardar(error_frente_a_sensores(datos, params=params), f"modelo_frente_a_sensores_{dia}.csv")
+
+    # Preguntas 4 y 6: el año simulado con cada política y lo que vale un sensor en cada contenedor.
+    exp = cargar_guardado(params)
+    if exp is not None:
+        guardar(exp.resumen, "simulacion_anual_por_politica.csv")
+        guardar(exp.por_contenedor.sort_values("valor_sensor", ascending=False), "valor_del_sensor_por_contenedor.csv")
+    return escritos
+
+
 if __name__ == "__main__":
-    escribir(construir(cargar()))
+    datos = cargar()
+    planes = planes_del_dia(datos)
+    escribir(construir(datos, planes=planes))
     print(f"Datos del front en {SALIDA}")
+    print(f"Resultados en {RESULTADOS} ({len(escribir_resultados(datos, planes=planes))} ficheros)")
     if "--abrir" in sys.argv:
         webbrowser.open((WEB / "index.html").resolve().as_uri())

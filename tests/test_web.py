@@ -71,3 +71,21 @@ def test_la_pagina_carga_sus_piezas():
     # datos.js debe corresponder al motor actual: si no, hay que regenerarlo con `make run`.
     guardado = (exportar.WEB / "datos.js").read_text(encoding="utf-8")
     assert '"fecha":"2026-11-23"' in guardado
+
+
+def test_los_resultados_se_guardan_como_csv(datos, tmp_path):
+    escritos = exportar.escribir_resultados(datos, carpeta=tmp_path)
+    nombres = {f.name for f in escritos}
+    assert {
+        "diagnostico_rutas_fijas_2025.csv", "indicadores_20261123.csv", "validacion_modelo_llenado.csv",
+        "modelo_frente_a_sensores_20261123.csv", "simulacion_anual_por_politica.csv",
+        "valor_del_sensor_por_contenedor.csv",
+    } <= nombres  # fmt: skip
+    assert sum(n.startswith("hoja_ruta_20261123_") for n in nombres) == 4
+
+    import pandas as pd
+
+    indicadores = pd.read_csv(tmp_path / "indicadores_20261123.csv")
+    assert len(indicadores) == 4 and (indicadores["distancia_al_optimo_pct"] == 0).all()
+    hoja = pd.read_csv(tmp_path / "hoja_ruta_20261123_TEX_sensores.csv")
+    assert {"orden", "contenedor", "barrio", "hora_llegada", "kg_esperados"} <= set(hoja.columns)

@@ -1,0 +1,3 @@
+tipo,visitas,dias_de_ruta,viajes,kg_registrados,visitas_sin_peso,kg_estimados,pct_casi_vacio,pct_desbordado,desbordes,km,horas,coste_ruta,coste_desbordes,coste_ruta_por_kg,coste_total_por_kg
+ACE,383.000,51.000,75.000,29401.400,15.000,30651.400,4.178,17.755,68.000,1341.139,97.929,2405.203,1360.000,0.078,0.123
+TEX,1395.000,147.000,192.000,184927.000,51.000,191832.400,6.667,19.642,274.000,3407.756,339.810,8567.273,8220.000,0.045,0.088
