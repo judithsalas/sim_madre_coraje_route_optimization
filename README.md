@@ -36,14 +36,14 @@ python run.py
 
 En macOS y Linux el intérprete puede llamarse `python3`. Donde haya `make`, `make run` hace lo mismo.
 
-La primera vez crea el entorno virtual `.venv` e instala las dependencias. Después calcula el plan del día, guarda los resultados en [`resultados/`](resultados/) y abre el front en el navegador.
+La primera vez crea el entorno virtual `.venv` e instala las dependencias. Después calcula el plan del día, guarda los resultados en [`resultados/`](resultados/) y abre el front en el navegador, servido en `http://127.0.0.1:8000`. El comando sigue en marcha mientras se usa la página; se cierra con Ctrl+C.
 
 | Requisito | Para qué |
 |---|---|
 | Python 3.11 o superior | Lo único que hay que tener instalado. |
 | Conexión a internet | La primera vez, para instalar las dependencias; después, solo para el fondo del mapa. |
 
-El front es una página estática, [`web/index.html`](web/index.html), y los datos que pinta ya están en el repositorio: también se puede abrir con doble clic, sin ejecutar nada.
+El front es una página estática, [`web/index.html`](web/index.html), y los datos que pinta ya están en el repositorio: también se puede abrir con doble clic, sin ejecutar nada. Abierta así, el mapa se ve sin el callejero de fondo, porque OpenStreetMap solo lo entrega a páginas servidas por http; por eso el comando único sirve la página en lugar de abrir el fichero.
 
 La misma página está publicada en <https://simmadrecorajerouteoptimization-web-eight.vercel.app>, con la [vista de la delegada](https://simmadrecorajerouteoptimization-web-eight.vercel.app/?vista=delegada) y la [vista del conductor](https://simmadrecorajerouteoptimization-web-eight.vercel.app/?vista=conductor). Se vuelve a publicar sola con cada cambio en la rama `main`.
 
@@ -51,7 +51,7 @@ Otros comandos:
 
 | Comando | Qué hace |
 |---|---|
-| `make test` | Lanza las pruebas (46). |
+| `make test` | Lanza las pruebas (47). |
 | `make simular` | Recalcula el año simulado de cada política. Tarda unos 3 minutos; el resultado ya está guardado. |
 | `make servir` | Sirve el front en la red local, para abrir la hoja del conductor desde un móvil: `http://<ip-del-ordenador>:8000/?vista=conductor&residuo=TEX`. |
 

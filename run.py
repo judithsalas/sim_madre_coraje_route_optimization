@@ -4,7 +4,8 @@
 
 La primera vez crea el entorno virtual `.venv` e instala las dependencias. Después
 calcula el plan del día, guarda los resultados en `resultados/` y abre el front
-(`web/index.html`) en el navegador. Solo necesita Python 3.11 o superior.
+en el navegador, servido en este ordenador (se cierra con Ctrl+C). Solo necesita
+Python 3.11 o superior.
 
     python run.py --sin-abrir    # lo mismo, sin abrir el navegador
 """
@@ -33,7 +34,10 @@ def main() -> None:
     orden = [str(PYTHON), "-m", "madre_coraje.exportar"]
     if "--sin-abrir" not in sys.argv:
         orden.append("--abrir")
-    sys.exit(subprocess.call(orden, cwd=RAIZ))
+    try:
+        sys.exit(subprocess.call(orden, cwd=RAIZ))
+    except KeyboardInterrupt:  # Ctrl+C cierra el servidor del front: no es un error
+        sys.exit(0)
 
 
 if __name__ == "__main__":

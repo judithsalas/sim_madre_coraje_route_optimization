@@ -73,6 +73,24 @@ def test_la_pagina_carga_sus_piezas():
     assert '"fecha":"2026-11-23"' in guardado
 
 
+def test_el_front_se_sirve_por_http():
+    # El callejero del mapa solo se entrega a páginas servidas por http, no a un fichero abierto con doble clic.
+    import threading
+    from urllib.request import urlopen
+
+    servidor = exportar.crear_servidor(puerto=0)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    try:
+        raiz = f"http://127.0.0.1:{servidor.server_port}"
+        with urlopen(f"{raiz}/", timeout=5) as r:
+            assert r.status == 200 and "app.js" in r.read().decode("utf-8")
+        with urlopen(f"{raiz}/datos.js", timeout=5) as r:
+            assert r.status == 200 and b"window.DATOS = " in r.read()
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+
+
 def test_los_resultados_se_guardan_como_csv(datos, tmp_path):
     escritos = exportar.escribir_resultados(datos, carpeta=tmp_path)
     nombres = {f.name for f in escritos}

@@ -3,11 +3,15 @@
 El front es una página HTML estática: no calcula nada. Este módulo ejecuta el
 motor (planes del día en los dos escenarios, validación del modelo, simulación
 anual guardada y diagnóstico) y deja el resultado en un fichero que la página
-carga con una etiqueta <script>, de modo que se puede abrir con doble clic, sin
-servidor. Los mismos resultados se guardan además como CSV en `resultados/`.
+carga con una etiqueta <script>, sin pedir nada a ningún servidor propio. Los
+mismos resultados se guardan además como CSV en `resultados/`.
 
     python -m madre_coraje.exportar            # regenera web/datos.js y resultados/
-    python -m madre_coraje.exportar --abrir    # y abre la página en el navegador
+    python -m madre_coraje.exportar --abrir    # y sirve la página en local y la abre
+
+La página se sirve por http, y no como fichero, por el fondo del mapa:
+OpenStreetMap solo lo entrega a las páginas que indican de dónde vienen, y un
+fichero abierto con doble clic no lo indica.
 """
 
 from __future__ import annotations
@@ -16,6 +20,8 @@ import json
 import math
 import sys
 import webbrowser
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
@@ -33,6 +39,7 @@ from .validacion import CORTE, MODELO, REFERENCIA, curva_de_riesgo, error_frente
 WEB = RAIZ / "web"
 SALIDA = WEB / "datos.js"
 RESULTADOS = RAIZ / "resultados"
+PUERTO = 8000
 
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 MESES = [
@@ -287,6 +294,35 @@ def escribir_resultados(
     return escritos
 
 
+class _SinRegistro(SimpleHTTPRequestHandler):
+    def log_message(self, *args) -> None:  # sin una línea por petición en la terminal
+        pass
+
+
+def crear_servidor(puerto: int = PUERTO) -> ThreadingHTTPServer:
+    """Servidor local de `web/`. Si el puerto está ocupado, el sistema elige uno libre."""
+    pagina = partial(_SinRegistro, directory=str(WEB))
+    try:
+        return ThreadingHTTPServer(("127.0.0.1", puerto), pagina)
+    except OSError:
+        return ThreadingHTTPServer(("127.0.0.1", 0), pagina)
+
+
+def servir(abrir: bool = True) -> None:
+    """Sirve el front en este ordenador, lo abre en el navegador y espera hasta Ctrl+C."""
+    servidor = crear_servidor()
+    direccion = f"http://127.0.0.1:{servidor.server_port}/"
+    print(f"Front en {direccion}  (Ctrl+C para cerrarlo)", flush=True)
+    if abrir:
+        webbrowser.open(direccion)
+    try:
+        servidor.serve_forever()
+    except KeyboardInterrupt:
+        print()
+    finally:
+        servidor.server_close()
+
+
 if __name__ == "__main__":
     datos = cargar()
     planes = planes_del_dia(datos)
@@ -294,4 +330,4 @@ if __name__ == "__main__":
     print(f"Datos del front en {SALIDA}")
     print(f"Resultados en {RESULTADOS} ({len(escribir_resultados(datos, planes=planes))} ficheros)")
     if "--abrir" in sys.argv:
-        webbrowser.open((WEB / "index.html").resolve().as_uri())
+        servir()

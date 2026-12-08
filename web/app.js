@@ -270,6 +270,10 @@
       Riesgo de desborde: ${num(100 * c.p_desborde)} %<br>Hoy: ${hoy}`;
   }
 
+  // OpenStreetMap solo entrega el callejero a las páginas que indican de dónde vienen,
+  // y una abierta como fichero no lo indica: en ese caso el mapa se pinta sin fondo.
+  const SIN_CALLEJERO = location.protocol === "file:";
+
   function pintarMapa(el, plan) {
     if (mapa) mapa.remove();
     mapa = null;
@@ -279,10 +283,12 @@
       return;
     }
     mapa = L.map(el, { scrollWheelZoom: false, zoomSnap: 0.25 });
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-      maxZoom: 19,
-    }).addTo(mapa);
+    if (!SIN_CALLEJERO) {
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        maxZoom: 19,
+      }).addTo(mapa);
+    }
 
     const base = [D.base.lat, D.base.lon];
     const paradas = paradasDe(plan);
@@ -325,7 +331,9 @@
       ${[...BANDAS].reverse().map((b) => `<li><span class="marca-nivel nivel-${b.clave}"></span>${b.nombre} (${b.rango})</li>`).join("")}
       ${plan.viajes.map((v) => `<li class="viaje-${Math.min(v.numero, 8)}"><span class="trazo"></span>Viaje ${v.numero}</li>`).join("")}
     </ul>
-    <p class="nota">Los puntos numerados son las paradas de hoy, en orden de visita. La B es la base.</p>`;
+    <p class="nota">Los puntos numerados son las paradas de hoy, en orden de visita. La B es la base.${
+      SIN_CALLEJERO ? " El callejero de fondo no se ve al abrir la página como fichero: aparece con <code>python run.py</code> o en la versión publicada." : ""
+    }</p>`;
   }
 
   // ---------------------------------------------------------------- Delegada: el día
